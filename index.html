@@ -167,9 +167,10 @@
       position: relative;
       animation: popIn 0.12s ease forwards;
     }
+    #popup-box { --tp-head-h: 40px; }
     #popup-head {
       flex: none; display: flex; align-items: center; gap: 8px;
-      min-height: 40px; padding: 10px 48px 9px 16px;
+      min-height: var(--tp-head-h); padding: 0 48px 0 16px;
       border-bottom: 1px solid #1a2a20;
     }
     #popup-scroll { flex: 1 1 auto; padding: 12px 16px 16px; }
@@ -491,8 +492,8 @@
     .wd-acct { position: absolute; left: 0; right: 0; bottom: 7px; display: flex; justify-content: center; align-items: center; gap: 4px; font-size: 6px; letter-spacing: 1px; color: #f9c74f; }   /* under the sprite */
     #popup-box:not(.wardrobe) #wd-toast { display: none; }   /* never leaks into the next popup */
 
-    /* ── NPC DIALOGUE BOX (Chris, SECURITY) — bottom of the screen: text + choices on the left,
-          framed portrait + name plate on the right. Below popups (30). ── */
+    /* ── NPC DIALOGUE BOX (Chris, SECURITY) — bottom of the screen, read left to right like a
+          conversation: [portrait + name plate] [NPC line] ┊ [player choices]. Below popups (30). ── */
     #npc-dialog {
       display: none;
       position: absolute; z-index: 25;
@@ -502,47 +503,22 @@
       bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
       width: min(880px, calc(100% - 28px));
       box-sizing: border-box;
-      gap: 18px; padding: 16px 18px;
+      align-items: stretch;
+      gap: 16px; padding: 16px 18px;
       background: #07070f;
       border: 4px solid #ecbc4a;
       box-shadow: inset 0 0 0 3px #3a2a08, 0 6px 0 rgba(0,0,0,0.45);   /* inner darker line */
       font-family: 'Press Start 2P', monospace;
       -webkit-user-select: none; user-select: none;
+      -webkit-text-size-adjust: 100%; text-size-adjust: 100%;   /* iOS: no per-block text enlarging */
     }
     #npc-dialog.open { display: flex; animation: popIn 0.12s ease forwards; }
-    .dlg-main { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; }
-    #dlg-text { font-size: 11px; line-height: 2; color: #ece6d6; min-height: 4em; white-space: pre-line; }
-    #dlg-text .dlg-name  { color: #4ecca3; }
-    #dlg-text .dlg-ghost { visibility: hidden; }   /* untyped rest of the line: keeps wrapping stable while typing */
-    #dlg-more {
-      align-self: flex-end; visibility: hidden;
-      color: #ecbc4a; font-size: 9px;
-      animation: dlgBlink 0.8s steps(2, start) infinite;
-    }
-    #npc-dialog.more #dlg-more { visibility: visible; }
-    @keyframes dlgBlink { to { opacity: 0; } }
-    #dlg-choices { display: none; margin-top: 8px; }
-    #npc-dialog.choosing #dlg-choices { display: block; }
-    .dlg-choice {
-      position: relative; display: flex; align-items: center; gap: 10px;
-      width: 100%; min-height: 36px; padding: 6px 8px 6px 30px;
-      background: none; border: none; text-align: left; cursor: pointer;
-      font-family: inherit; font-size: 10px; color: #ece6d6;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .dlg-choice.sel { color: #ecbc4a; background: rgba(236,188,74,0.08); }
-    .dlg-choice.sel::before {
-      content: '▶'; position: absolute; left: 9px; font-size: 9px; color: #ecbc4a;
-      animation: dlgNudge 0.6s ease-in-out infinite alternate;
-    }
-    @keyframes dlgNudge { to { transform: translateX(3px); } }
-    .dlg-choice.locked, .dlg-choice.locked.sel { color: #545a6c; }
-    .dlg-choice.locked.sel::before { color: #8a7a4a; }
-    .dlg-lock { display: inline-flex; align-items: center; gap: 6px; font-size: 7px; color: #6a7084; }
-    .dlg-lock svg { image-rendering: pixelated; }
-    .dlg-side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+
+    /* left: who's talking */
+    .dlg-side { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 8px; }
     #dlg-portrait {
-      width: 120px; height: 120px;   /* 160px crop drawn at 0.75 → each art pixel stays an even 3px */
+      position: static;
+      width: 120px; height: 120px;   /* 160px crop drawn at 0.75 */
       border: 4px solid #ecbc4a;
       box-shadow: inset 0 0 0 3px #3a2a08;
       background: radial-gradient(circle at 50% 35%, #2a2a4a, #10101e 75%);
@@ -551,26 +527,86 @@
     .dlg-plate {
       padding: 6px 12px;
       background: #07070f; border: 3px solid #ecbc4a; box-shadow: inset 0 0 0 2px #3a2a08;
-      color: #ecbc4a; font-size: 9px; letter-spacing: 2px;
+      color: #ecbc4a; font-size: 9px; line-height: 1; letter-spacing: 2px;
     }
+
+    /* middle: the NPC's line, left-aligned, a small pixel notch pointing back at the portrait */
+    .dlg-main {
+      position: relative; flex: 1 1 auto; min-width: 0;
+      display: flex; flex-direction: column; cursor: pointer;
+      padding-left: 12px;
+    }
+    .dlg-main::before {
+      content: ''; position: absolute; left: 0; top: 7px;
+      border-style: solid; border-color: transparent #ecbc4a transparent transparent;
+      border-width: 5px 6px 5px 0;
+    }
+    /* One fixed size for every line and every span in it (typed, ghost, name): px only, no em/%. */
+    #dlg-text, #dlg-text span, #dlg-text .dlg-name, #dlg-text .dlg-ghost {
+      font-size: 11px; line-height: 22px; font-family: 'Press Start 2P', monospace;
+    }
+    #dlg-text { color: #ece6d6; text-align: left; min-height: 66px; white-space: pre-line; overflow-wrap: anywhere; }
+    #dlg-text .dlg-name  { color: #4ecca3; }
+    #dlg-text .dlg-ghost { visibility: hidden; }   /* untyped rest of the line: keeps wrapping stable while typing */
+    #dlg-more {
+      margin-top: auto; align-self: flex-end; visibility: hidden;
+      color: #ecbc4a; font-size: 9px; line-height: 1;
+      animation: dlgBlink 0.8s steps(2, start) infinite;
+    }
+    #npc-dialog.more #dlg-more { visibility: visible; }
+    @keyframes dlgBlink { to { opacity: 0; } }
+
+    /* right: the player's choices. The column is there from the moment the box opens (dim while the
+       NPC types or talks), so nothing jumps when the choices go live. */
+    #dlg-choices {
+      flex: none; width: 32%; box-sizing: border-box;
+      display: flex; flex-direction: column; justify-content: center; gap: 2px;
+      padding-left: 14px; border-left: 2px dashed #3a2a08;
+      opacity: 0.35; pointer-events: none; transition: opacity 0.12s;
+    }
+    #npc-dialog.choosing #dlg-choices { opacity: 1; pointer-events: auto; }
+    .dlg-choice {
+      flex: none;   /* never squeezed: a tall (locked) choice makes the box taller instead of overlapping */
+      position: relative; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap;
+      column-gap: 8px; row-gap: 3px;
+      width: 100%; min-height: 36px; padding: 6px 8px;
+      background: none; border: none; text-align: right; cursor: pointer;
+      font-family: inherit; font-size: 10px; color: #ece6d6;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .dlg-choice.sel { color: #ecbc4a; background: rgba(236,188,74,0.08); }
+    /* ▶ sits just left of the (right-aligned) choice text */
+    .dlg-choice.sel::before {
+      content: '▶'; font-size: 9px; color: #ecbc4a;
+      animation: dlgNudge 0.6s ease-in-out infinite alternate;
+    }
+    @keyframes dlgNudge { to { transform: translateX(3px); } }
+    .dlg-choice.locked, .dlg-choice.locked.sel { color: #545a6c; }
+    .dlg-choice.locked.sel::before { color: #8a7a4a; }
+    .dlg-lock { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; font-size: 7px; line-height: 1.5; color: #6a7084; text-align: right; }
+    .dlg-lock svg { image-rendering: pixelated; }
+
     /* Touch: sit between the joystick (bottom-left) and the [E] button (bottom-right) so both stay
-       usable, smaller portrait, choices in a 2×2 grid so the box stays short in landscape. */
+       usable; same three parts, 64px portrait, one column of tall choices on the right. */
     @media (hover: none) and (pointer: coarse) {
       #npc-dialog {
         left: calc(env(safe-area-inset-left, 0px) + 128px);
         right: calc(env(safe-area-inset-right, 0px) + 96px);
         width: auto; margin: 0;
         bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
-        gap: 12px; padding: 10px 12px;
+        gap: 10px; padding: 8px 10px;
       }
-      #dlg-text { font-size: 9px; min-height: 3.6em; }
-      #npc-dialog.choosing #dlg-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
-      .dlg-choice { min-height: 44px; font-size: 8px; padding-left: 24px; }
-      .dlg-choice.sel::before { left: 6px; font-size: 8px; }
-      .dlg-choice.locked { flex-wrap: wrap; row-gap: 3px; padding-top: 4px; padding-bottom: 4px; }
+      #dlg-portrait { width: 64px; height: 64px; border-width: 3px; box-shadow: inset 0 0 0 2px #3a2a08; }
+      .dlg-side { gap: 6px; }
+      .dlg-plate { font-size: 7px; padding: 4px 6px; border-width: 2px; box-shadow: inset 0 0 0 1px #3a2a08; letter-spacing: 1px; }
+      .dlg-main { padding-left: 10px; }
+      .dlg-main::before { top: 4px; border-width: 4px 5px 4px 0; }
+      #dlg-text, #dlg-text span, #dlg-text .dlg-name, #dlg-text .dlg-ghost { font-size: 9px; line-height: 16px; }
+      #dlg-text { min-height: 48px; }
+      #dlg-choices { width: 40%; padding-left: 8px; gap: 0; }
+      .dlg-choice { min-height: 40px; font-size: 8px; padding: 3px 4px; column-gap: 6px; }
+      .dlg-choice.sel::before { font-size: 8px; }
       .dlg-lock { font-size: 6px; }   /* lock text wraps under the label */
-      #dlg-portrait { width: 80px; height: 80px; }   /* 0.5 → even 2px art pixels */
-      .dlg-plate { font-size: 7px; padding: 5px 8px; }
     }
 
     /* email form */
@@ -613,9 +649,9 @@
       margin-top: 10px; display: none; text-align: center;
     }
 
-    /* ── Touch landscape: panels go wide and use two columns where that saves height ── */
-    @media (hover: none) and (pointer: coarse) and (orientation: landscape) {
-      #popup-head { min-height: 34px; padding-top: 8px; padding-bottom: 7px; }
+    /* ── Touch landscape (or any landscape screen ≤ 500px tall): panels go wide and use two columns where that saves height ── */
+    @media (hover: none) and (pointer: coarse) and (orientation: landscape), (max-height: 500px) and (orientation: landscape) {
+      #popup-box { --tp-head-h: 34px; }
       #popup-scroll { padding: 10px 14px 12px; }
       #popup-box.pc { width: var(--tp-w-wide); }
       /* JOIN LIST: the pitch on the left, the form on the right */
@@ -634,11 +670,15 @@
       /* fan wall + wardrobe: more columns, shorter tiles */
       #fan-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
       .fan-note { min-height: 76px; }
-      .wd-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
-      .wd-slot { min-height: 112px; }
-      .wd-slot canvas { width: 80px; height: 80px; }
-      .wd-locked-art { width: 80px; height: 80px; }
-      .wd-banner { margin-top: 10px; padding: 6px 10px; }
+      .wd-tabs { margin-bottom: 8px; }
+      .wd-tabs > * { min-height: 32px; }
+      .wd-grid { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 6px; }
+      .wd-slot { min-height: 88px; padding: 6px 4px; gap: 4px; }
+      .wd-slot canvas { width: 64px; height: 64px; }
+      .wd-locked-art { width: 64px; height: 64px; }
+      .wd-acct { bottom: 5px; }
+      .wd-banner { margin-top: 8px; padding: 4px 10px; }
+      .wd-signin { min-height: 34px; }
     }
 
     /* ────────────────────────────────────────
@@ -688,6 +728,8 @@
     /* Toggled each frame from the game loop (popupOpen / tvOpen / chatOpen):
        hide the joystick, chat and ACT buttons while a popup is up. */
     body.modal-open #touch-ui { display: none !important; }
+    /* the corner chips would sit on top of a panel's ✕ on small screens (M still mutes) */
+    body.modal-open #bgm-toggle, body.modal-open #ti-hud { display: none !important; }
 
     #tv-overlay > .tp-x {
       top: max(env(safe-area-inset-top, 0px), 4px); right: max(env(safe-area-inset-right, 0px), 4px);
@@ -905,7 +947,7 @@
 #entry-screen.overlay .entry-tab[data-tab="guest"] { display: none; }   /* already in the game */
 
 /* close ✕ (.tp-x, 44×44) — overlay mode only; sits beside the tabs so it costs no height */
-#entry-close { display: none; }
+#entry-close { display: none; --tp-head-h: 36px; }
 #entry-screen.overlay #entry-close { display: flex; }
 #entry-screen.overlay #entry-tabs { padding-right: 40px; }
 #entry-screen.overlay #entry-tabs[hidden] + #entry-body { margin-top: 28px; }   /* views without tabs */
@@ -1110,7 +1152,7 @@
            max(env(safe-area-inset-left,0px),var(--tp-margin));
 }
 #bouncer-card {
-  --tp-bg: #07070f; --tp-x: #e94560; --tp-bar: #e94560;
+  --tp-bg: #07070f; --tp-x: #e94560; --tp-bar: #e94560; --tp-head-h: 36px;
   position: relative;
   width: var(--tp-w);
   background: #07070f;
@@ -1265,15 +1307,15 @@
 
   <!-- Shared NPC dialogue box: Chris, SECURITY (see "NPC DIALOGUE BOX" in the script) -->
   <div id="npc-dialog" role="dialog" aria-label="Dialogue">
-    <div class="dlg-main">
-      <div id="dlg-text" aria-live="polite"></div>
-      <div id="dlg-more">▼</div>
-      <div id="dlg-choices"></div>
-    </div>
     <div class="dlg-side">
       <canvas id="dlg-portrait" width="160" height="160"></canvas>
       <div class="dlg-plate">CHRIS</div>
     </div>
+    <div class="dlg-main">
+      <div id="dlg-text" aria-live="polite"></div>
+      <div id="dlg-more">▼</div>
+    </div>
+    <div id="dlg-choices"></div>
   </div>
 
 
@@ -2394,8 +2436,7 @@ function openEmailPopup() {
   popupIcon.textContent  = '✉';
   popupTitle.textContent = 'STAY IN THE LOOP';
   popupBody.innerHTML    = `
-    <span style="color:#4ecca3">NEW MUSIC</span> on the way.<br><br>
-    Drop your info — you'll be the<br>first to hear it.
+    <span style="color:#4ecca3">NEW MUSIC</span> on the way. Be the first to hear it.
   `;
   emailWrap.style.display    = 'block';
   emailOk.style.display      = 'none';
@@ -3969,12 +4010,13 @@ window.openWardrobe = openWardrobe;
 //    name           name plate text
 //    lines          the opening text, one entry per line, typed out letter by letter (E skips).
 //                   A line is a string, or [{ text, cls }] segments (cls 'dlg-name' = teal).
-//    choices        [{ label, locked, lockText, pick(dlg) }] — shown under the text
+//    choices        [{ label, locked, lockText, pick(dlg) }] — the right-hand column
 //    defaultChoice  index highlighted on open (default 0)
 //    quickPick      true = the choices are live while the text types, so E picks straight away
 //    anchor()       optional: false = the player walked away → close
 //    npc            optional: the NPC it belongs to (Chris's marker hides while his box is open)
-//  `dlg` passed to pick(): dlg.say(text) types a reply, then E → back to the choices;
+//  `dlg` passed to pick(): dlg.say(text) types a reply in place of the NPC's line (the choices stay
+//  on the right, dimmed), then E → back to the opening line with the choices live;
 //  dlg.close(silent) closes (silent = no ui_close sound, for when something opens next).
 //  Keys: Up/Down or W/S move the arrow, E or Enter picks / skips / continues, Esc closes,
 //  tap a choice on mobile. Player movement is frozen while it is open (see update());

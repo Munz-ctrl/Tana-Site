@@ -17,6 +17,7 @@
   <script src="assets/auth.js"></script>   <!-- the ONE Supabase client + accounts (TanaAuth); before leaderboard.js -->
   <script src="assets/nametag.js"></script>   <!-- drawNameTag() + .name-verified (overhead name, leaderboard) -->
   <script src="assets/skins.js"></script>     <!-- TANA_SKINS: the one list of player skins -->
+  <script src="assets/panel.js"></script>     <!-- TanaPanel: panel sizes, one scroller per panel, ESC / backdrop close -->
   <script src="assets/audio.js"></script>
   <script src="assets/leaderboard.js"></script>
   <script src="assets/install.js"></script>
@@ -58,7 +59,7 @@
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-    html { height: 100%; overflow: hidden; }
+    html { height: 100%; overflow: hidden; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
     body {
       background: #05050a;
@@ -322,29 +323,36 @@
       position: fixed; inset: 0; z-index: 200;
       background: rgba(5,5,10,0.92);
       display: none; align-items: center; justify-content: center;
-      padding: max(env(safe-area-inset-top,0px),20px)
-               max(env(safe-area-inset-right,0px),20px)
-               max(env(safe-area-inset-bottom,0px),20px)
-               max(env(safe-area-inset-left,0px),20px);
+      padding: max(env(safe-area-inset-top,0px),var(--tp-margin))
+               max(env(safe-area-inset-right,0px),var(--tp-margin))
+               max(env(safe-area-inset-bottom,0px),var(--tp-margin))
+               max(env(safe-area-inset-left,0px),var(--tp-margin));
     }
     #gameover-overlay.active { display: flex; }
+    /* Header + ✕ stay put; #go-scroll is the only thing that scrolls (assets/panel.js). */
     #gameover-box {
-      width: min(360px, 100%);
-      max-height: calc(100svh - 40px);
-      max-height: calc(100vh - 40px);
-      overflow-y: auto;
+      --tp-bg: #0c0710; --tp-x: #e94560; --tp-bar: #e94560;
+      position: relative;
+      width: var(--tp-w);
+      max-height: var(--tp-h);
+      display: flex; flex-direction: column;
+      overflow: hidden;
       background: #0c0710;
       border: 2px solid #e94560;
       box-shadow: 0 0 40px rgba(233,69,96,0.35);
-      padding: 22px 22px 18px;
       text-align: center;
     }
-    #gameover-title {
-      font-size: 18px; color: #e94560; letter-spacing: 2px;
-      text-shadow: 0 0 12px rgba(233,69,96,0.7);
-      margin-bottom: 16px;
+    #gameover-box { --tp-head-h: 40px; }
+    #gameover-head {
+      flex: none; min-height: var(--tp-head-h); padding: 0 48px 0 16px;
+      display: flex; align-items: center; border-bottom: 1px solid #2a1420;
     }
-    #gameover-stats { font-size: 9px; color: #b0b8d0; line-height: 2.4; margin-bottom: 16px; }
+    #gameover-title {
+      font-size: var(--tp-head); line-height: 1.4; color: #e94560; letter-spacing: 2px;
+      text-shadow: 0 0 10px rgba(233,69,96,0.7);
+    }
+    #go-scroll { flex: 1 1 auto; padding: 14px 18px 16px; }
+    #gameover-stats { font-size: 9px; color: #b0b8d0; line-height: 2.4; margin-bottom: 14px; }
     #gameover-stats b { color: #f9c74f; }
     #go-disk-note { font-size: 7px; color: #f9c74f; line-height: 1.9; margin: -6px 0 14px; }
 
@@ -399,7 +407,6 @@
     #go-claim-btns button:disabled { opacity: 0.4; cursor: default; }
     #go-claim-skip { border-color: #4a4a5a !important; color: #6a6a80 !important; background: transparent !important; }
     #go-claim-ok { font-size: 9px; color: #4ecca3; padding: 6px 0; }
-    #go-claim-fine { font-size: 6px; color: #6a6a80; line-height: 1.8; margin-top: 8px; }
     #go-claim-signin {
       display: block; margin: 4px auto 0; min-height: 32px; padding: 0 10px; cursor: pointer;
       background: none; border: none; color: #4ecca3;
@@ -408,9 +415,9 @@
     }
     #go-claim-signin:hover { color: #7fffd0; }
     #go-claim.account #go-claim-title, #go-claim.account #go-claim-form,
-    #go-claim.account #go-claim-fine, #go-claim.account #go-claim-signin { display: none; }
+    #go-claim.account #go-claim-signin { display: none; }
 
-    #go-board { margin: 16px 0; border-top: 1px solid #2a1420; padding-top: 12px; }
+    #go-board { margin: 14px 0; border-top: 1px solid #2a1420; padding-top: 12px; }
     #go-board-title { font-size: 9px; color: #e94560; margin-bottom: 8px; letter-spacing: 1px; text-align: left; }
 
     #go-playagain-btn { margin-top: 4px; border-color: #e94560; color: #e94560; background: rgba(233,69,96,0.08); }
@@ -418,6 +425,33 @@
     #go-crib-btn { margin-top: 8px; }
     #go-install { margin-top: 10px; font-size: 6px; color: #7a8099; letter-spacing: 1px; }
     #go-install u { color: #f9c74f; cursor: pointer; padding: 6px 4px; }
+
+    /* Touch landscape (or any landscape screen ≤ 500px tall): wide panel. Left: the run (stats, name, result, claim). Right: the board,
+       with PLAY AGAIN / BACK TO THE CRIB side by side under it. */
+    @media (hover: none) and (pointer: coarse) and (orientation: landscape), (max-height: 500px) and (orientation: landscape) {
+      #gameover-box { width: var(--tp-w-wide); --tp-head-h: 34px; }
+      #go-scroll {
+        padding: 8px 14px 10px;
+        display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto 1fr;
+        column-gap: 18px; align-items: start;
+      }
+      #go-left    { grid-column: 1; grid-row: 1 / span 2; }
+      #go-board   { grid-column: 2; grid-row: 1; margin: 0; border-top: none; padding-top: 0;
+                    border-left: 1px solid #2a1420; padding-left: 14px; }
+      #go-actions { grid-column: 2; grid-row: 2; align-self: end; display: flex; flex-wrap: wrap; gap: 6px;
+                    padding: 8px 0 0 15px; }
+      #go-actions > button { flex: 1 1 0; margin: 0; min-height: 36px; }
+      #go-actions > #go-install { flex: 1 0 100%; margin-top: 2px; }
+      #gameover-stats { line-height: 1.9; margin-bottom: 8px; }
+      #go-name-static, #go-name-wrap { margin-bottom: 6px; }
+      #go-submit-status { margin: 4px 0; }
+      #go-result { margin: 2px 0 6px; }
+      .go-ack-big { font-size: 10px; line-height: 1.7; }
+      #go-claim { margin: 6px 0 0; padding: 8px; }
+      #go-claim-title { margin-bottom: 6px; }
+      #go-claim-error { margin: 4px 0 0; }
+      #go-claim-signin { min-height: 28px; }
+    }
 
     /* ── TAP TO FIGHT — shown after the intro when audio is still locked ── */
     #tap-prompt {
@@ -519,7 +553,10 @@
 
 <div id="gameover-overlay">
   <div id="gameover-box">
-    <div id="gameover-title">GAME OVER</div>
+    <div id="gameover-head"><span id="gameover-title">GAME OVER</span></div>
+    <button id="go-close" class="tp-x" type="button" aria-label="Back to the crib">✕</button>
+    <div id="go-scroll"><!-- the panel body: the ONE scrolling element -->
+    <div id="go-left">
     <div id="gameover-stats">
       <span id="go-gross-row">SCORE: <b id="go-gross">0</b><br></span>
       <span id="go-spent-row" style="display:none">SPENT: <b id="go-spent" style="color:#e94560">0</b><br></span>
@@ -550,18 +587,21 @@
         </div>
       </div>
       <div id="go-claim-ok" style="display:none">LINKED ✓</div>
-      <div id="go-claim-fine">Winners are verified before prizes are awarded.</div>
       <button id="go-claim-signin" type="button">SIGN IN</button>
     </div>
+    </div><!-- /#go-left -->
 
     <div id="go-board">
-      <div id="go-board-title">▸ TOP 10</div>
+      <div id="go-board-title">TOP 10</div>
       <div id="go-board-body"></div>
     </div>
 
+    <div id="go-actions">
     <button id="go-playagain-btn">PLAY AGAIN</button>
-    <button id="go-crib-btn">GO BACK TO THE CRIB</button>
+    <button id="go-crib-btn">BACK TO THE CRIB</button>
     <div id="go-install" style="display:none">NEXT RUN IN FULL SCREEN? <u id="go-install-how">HOW</u></div>
+    </div>
+    </div><!-- /#go-scroll -->
   </div>
 </div>
 
@@ -4641,6 +4681,7 @@ function showGameOverOverlay() {
   }
 
   renderLeaderboard();
+  document.getElementById('go-scroll').scrollTop = 0;
   goOverlay.classList.add('active');
   TanaAudio.play('ui_open');
 }
@@ -4769,6 +4810,13 @@ function goToCrib() {
   location.href = '/';
 }
 goCribBtn.addEventListener('click', () => { TanaAudio.play('ui_click'); goToCrib(); });
+// ✕ / ESC / backdrop = leave, same as BACK TO THE CRIB. The backdrop ignores taps for the first
+// 1.5 s, so thumbs still mashing fire / joystick when the run ends don't leave the room by accident.
+document.getElementById('go-close').addEventListener('click', () => goCribBtn.click());
+TanaPanel.scroller(document.getElementById('gameover-box'), document.getElementById('go-scroll'));
+TanaPanel.overlay({ name: 'gameover', z: 200, isOpen: () => goOverlay.classList.contains('active'),
+                    close: () => goCribBtn.click(), backdrop: goOverlay, card: document.getElementById('gameover-box'),
+                    backdropOk: () => performance.now() - goShownAt > 1500 });
 
 // Game over, touch browser (not installed): "NEXT RUN IN FULL SCREEN? HOW" opens the install popup.
 // Only ever opened by the player's tap — never during gameplay.

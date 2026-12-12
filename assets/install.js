@@ -87,10 +87,13 @@
   font-family: 'Press Start 2P', monospace; color: #b0b8d0; touch-action: manipulation; }
 #ti-overlay.on { display: flex; }
 #ti-overlay * { touch-action: manipulation; }
-#ti-box { width: min(720px, 100%); max-height: 100%; background: #09091a; border: 2px solid #4ecca3;
-  box-shadow: 0 0 40px rgba(78,204,163,0.3); padding: 14px 18px 12px; overflow: hidden; }
-#ti-title { font-size: 10px; color: #4ecca3; text-shadow: 0 0 8px rgba(78,204,163,0.4); text-align: center;
-  padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid #1a2a20; line-height: 1.5; }
+#ti-box { --tp-bg: #09091a; --tp-head-h: 34px; position: relative; width: min(720px, 100%); max-height: 100%; background: #09091a; border: 2px solid #4ecca3;
+  box-shadow: 0 0 40px rgba(78,204,163,0.3); padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+#ti-title { flex: none; font-size: var(--tp-head, 8px); color: #4ecca3; text-shadow: 0 0 8px rgba(78,204,163,0.4); text-align: left;
+  padding: 0 48px 0 16px; height: var(--tp-head-h); display: flex; align-items: center; border-bottom: 1px solid #1a2a20; line-height: 1.5;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ti-body { flex: 1 1 auto; padding: 10px 16px 10px; }
+#ti-overlay .tp-x { position: absolute; top: 0; right: 0; }
 #ti-main { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
 #ti-left  { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; }
 #ti-right { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -250,14 +253,23 @@
   // ── Popup ──
   let overlay = null;
   function close() { if (overlay) overlay.classList.remove('on'); }
+  const isOpen = () => !!(overlay && overlay.classList.contains('on'));
 
   function build(key) {
     injectStyle();
-    if (!overlay) { overlay = el('div'); overlay.id = 'ti-overlay'; document.body.appendChild(overlay); }
+    if (!overlay) {
+      overlay = el('div'); overlay.id = 'ti-overlay'; document.body.appendChild(overlay);
+      // ✕ / ESC / backdrop close it like dismissing it (same as the skip link). assets/panel.js.
+      if (window.TanaPanel) TanaPanel.overlay({ name: 'install', z: 450, isOpen, close: () => dismiss(), backdrop: overlay, card: overlay });
+    }
     overlay.textContent = '';
     overlay.classList.toggle('nophone', key === 'E');
     const box = el('div'); box.id = 'ti-box';
-    box.appendChild(Object.assign(el('div', null, key === 'E' ? 'OPEN IN YOUR BROWSER FIRST' : 'FOR THE BEST EXPERIENCE'), { id: 'ti-title' }));
+    box.appendChild(Object.assign(el('div', null, key === 'E' ? 'OPEN IN YOUR BROWSER FIRST' : 'ADD TO HOME SCREEN'), { id: 'ti-title' }));
+    const x = el('button', 'tp-x', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', () => dismiss());
+    box.appendChild(x);
+    const body = el('div'); body.id = 'ti-body';
 
     const main = el('div'); main.id = 'ti-main';
     const left = el('div'); left.id = 'ti-left';
@@ -272,8 +284,6 @@
       const ol = el('ol'); ol.id = 'ti-steps';
       steps.forEach((st, i) => ol.appendChild(stepRow(i + 1, st)));
       right.appendChild(ol);
-    } else if (key === 'D') {
-      right.appendChild(Object.assign(el('div', null, 'TAP INSTALL TO ADD TANA.EXE TO YOUR HOME SCREEN'), { id: 'ti-note' }));
     }
 
     const btns = el('div'); btns.id = 'ti-btns';
@@ -297,13 +307,17 @@
     }
     right.appendChild(btns);
     const skip = el('button', null, skipLabel); skip.id = 'ti-skip'; skip.type = 'button';
-    skip.addEventListener('click', () => { if (skipMark) markDismissed(); close(); });
+    dismiss = () => { if (skipMark) markDismissed(); close(); };
+    skip.addEventListener('click', () => dismiss());
     right.appendChild(skip);
 
     main.append(left, right);
-    box.appendChild(main);
+    body.appendChild(main);
+    box.appendChild(body);
     overlay.appendChild(box);
+    if (window.TanaPanel) TanaPanel.scroller(box, body);
   }
+  let dismiss = () => close();
 
   // Open the popup. Does nothing on desktop or when installed.
   function open() {

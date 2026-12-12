@@ -8,7 +8,8 @@
         --tp-h       max panel height: the screen minus a 12px margin and the safe areas.
                      The vh value is written first and the dvh one after it (only where
                      the browser knows dvh), so the modern unit wins.
-      Touch landscape: wide panels grow to min(92vw, 900px). Touch portrait: min(94vw, 420px).
+      Touch landscape (or any landscape screen 500px tall or less): wide panels grow to min(92vw, 900px)
+      and lay out in two columns where that saves height. Touch portrait: min(94vw, 420px).
 
    2. ONE SCROLLER PER PANEL — TanaPanel.scroller(box, body): `body` is the only thing that
       scrolls (header + ✕ stay put). Adds a soft fade at the bottom edge while there's more
@@ -37,7 +38,7 @@
 @media (hover: none) and (pointer: coarse) {
   :root { --tp-head: 8px; }
 }
-@media (hover: none) and (pointer: coarse) and (orientation: landscape) {
+@media (hover: none) and (pointer: coarse) and (orientation: landscape), (max-height: 500px) and (orientation: landscape) {
   :root { --tp-margin: 8px; --tp-w-wide: min(92vw, 900px); }
 }
 @media (hover: none) and (pointer: coarse) and (orientation: portrait) {
@@ -74,11 +75,12 @@
   .tp-over > .tp-bar { display: block; }
 }
 
-/* The shared ✕: top-right corner, 44×44 touch target, never scrolls. */
+/* The shared ✕: top-right corner, 44×44 touch target, never scrolls. The glyph lines up with the
+   header text: set --tp-head-h on the panel to its header height. */
 .tp-x {
   position: absolute; top: 0; right: 0; z-index: 4;
-  width: 44px; height: 44px; padding: 0;
-  display: flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; padding: calc(var(--tp-head-h, 44px) / 2 - 5px) 0 0;
+  display: flex; align-items: flex-start; justify-content: center;
   background: none; border: none; cursor: pointer;
   color: var(--tp-x, #4ecca3);
   font-family: 'Press Start 2P', monospace; font-size: 10px; line-height: 1;
