@@ -239,6 +239,31 @@
     }
     #popup-link:active { background: rgba(249,199,79,0.32); }
 
+    /* TOUR DATES popup (wall calendar) — one row per show: date | city | TICKETS / SOON. */
+    .tour-row {
+      display: flex; align-items: center; gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid #1a2a20;
+    }
+    .tour-row:last-child { border-bottom: none; }
+    .tour-date { color: #f9c74f; min-width: 52px; }
+    .tour-city { flex: 1; color: #b0b8d0; }
+    .tour-btn, .tour-soon {
+      min-width: 88px; min-height: 44px;   /* 44px minimum tap target */
+      font-family: 'Press Start 2P', monospace; font-size: 7px; letter-spacing: 1px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .tour-btn {
+      border: 2px solid #f9c74f;
+      background: rgba(249,199,79,0.12);
+      color: #f9c74f;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tour-btn:active { background: rgba(249,199,79,0.32); }
+    .tour-soon { color: #5a6378; border: 2px dashed #2a3040; }
+    .tour-empty { text-align: center; color: #f9c74f; padding: 10px 0; }
+
     /* email form */
     #email-wrap { margin-top: 14px; }
     .form-input {
@@ -835,6 +860,26 @@ let   _worldChannel = null;
 // ═══════════════════════════════════════════════════════════
 
 // ─────────────────────────────────────────────────────────
+//  SHOW CONFIG — Tana's upcoming shows (wall calendar → TOUR DATES popup)
+//
+//  ► TOUR_DATES: one row per show, listed top to bottom in the popup.
+//      date — short label, e.g. 'DEC 18'
+//      city — e.g. 'ATLANTA, GA'
+//      url  — ticket link. '' = the row shows SOON instead of a TICKETS button.
+//    An empty array shows "MORE DATES SOON".
+//  ► TICKET_URL: the main ticket link (for Chris's BUY TICKETS).
+//  ► ALWAYS use our own short links (e.g. /ATL, a redirect in vercel.json),
+//    never the ticket site's URL directly — so we control and count them.
+//    Every TICKETS press is logged to Supabase public.link_clicks.
+// ─────────────────────────────────────────────────────────
+const TICKET_URL = '/ATL';
+const TOUR_DATES = [
+  { date: 'DEC 18', city: 'ATLANTA, GA', url: '/ATL' },
+  { date: 'TBA',    city: 'TBA',         url: '' },   // placeholder
+  { date: 'TBA',    city: 'TBA',         url: '' },   // placeholder
+];
+
+// ─────────────────────────────────────────────────────────
 //  NIGHT LIGHTING — Room 1 (see "NIGHT LIGHTING" above render() for the passes)
 //
 //  Only the BACKGROUND has a night version (assets/base_night.png, painted dark,
@@ -1346,6 +1391,30 @@ const wallPlaqueObj = {
 };
 
 sceneObjects.push(wallPlaqueObj);
+
+// ── WALL CALENDAR — assets/calendar.png (50×78 art, drawn ~1.6×), on the left wall between the
+//    sneaker shelf and the gold record plaque. Wall-mounted like the plaque: low baseY, no collision,
+//    reached from the floor in front of it (interactY). [E] opens TOUR DATES (see SHOW CONFIG).
+//    Tune these with the debug overlay (` backtick): green box = sprite, yellow line = baseY.
+const CALENDAR_X = 170, CALENDAR_Y = 40;    // world top-left
+const CALENDAR_W = 80,  CALENDAR_H = 125;   // drawn size (image smoothing stays off)
+const CALENDAR_BASE_Y     = 200;            // depth-sort line — same as the plaque
+const CALENDAR_INTERACT_Y = 330;            // floor level the player stands on to reach it
+const calendarImg = loadImg('assets/calendar.png');
+const wallCalendarObj = {
+  id: 'wall_calendar',
+  x: CALENDAR_X, y: CALENDAR_Y,
+  w: CALENDAR_W, h: CALENDAR_H,
+  baseY: CALENDAR_BASE_Y,
+  interactY: CALENDAR_INTERACT_Y,
+  collision: null,
+  interactable: true,
+  action: 'tour-dates',
+  label: 'TOUR DATES',
+  img: calendarImg,
+  draw() {}   // no image → nothing (no error)
+};
+sceneObjects.push(wallCalendarObj);
 
 
 // ─────────────────────────────────────────────────────────
@@ -2163,6 +2232,7 @@ function tryInteract() {
   if (obj.action === 'video')         openTV(diskPending() ? SECRET_VIDEO_ID : obj.videoId);
   if (obj.action === 'email')         openEmailPopup();
   if (obj.action === 'plaque-info')   openPlaqueInfo();
+  if (obj.action === 'tour-dates')    openTourDates();
   if (obj.action === 'scoreboard')    openScoreboard();
   if (obj.action === 'external-link') openExternalLink(obj);
   if (obj.action === 'room-exit')     startRoomTransition();
@@ -2268,6 +2338,95 @@ function openPlaqueInfo() {
   popupOpen = true;
   TanaAudio.play('ui_open');
 }
+
+// ─────────────────────────────────────────────────────────
+//  TICKETS — open a ticket link + count the click
+//
+//  Every ticket press inserts one row into Supabase public.link_clicks
+//  { link, source, device_id }. Fire-and-forget: the link opens first and
+//  never waits on (or fails because of) the insert.
+// ─────────────────────────────────────────────────────────
+let _sharedSb = null;   // the multiplayer Supabase client, handed over by initMultiplayer()
+const DEVICE_ID_KEY = 'device_id';
+
+function getDeviceId() {
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id) {
+      id = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+      localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch (_) { return null; }   // private mode etc. — still count the click, just without a device
+}
+
+function trackTicketClick(link, source) {
+  try {
+    if (!_sharedSb) return;
+    // supabase-js queries only run once .then() is called — no await, errors swallowed.
+    _sharedSb.from('link_clicks')
+      .insert({ link, source, device_id: getDeviceId() })
+      .then(() => {}, () => {});
+  } catch (_) {}
+}
+
+// Open a ticket link (same iOS-safe path as every other external link: window.open
+// inside the tap, tap-to-open popup if blocked), then log it. Call it straight from
+// a click/tap handler. source: 'calendar' | 'chris'.
+function openTicketLink(url, source) {
+  url = url || TICKET_URL;
+  openExternalLink({ url, label: 'TICKETS' });
+  trackTicketClick(url, source);
+}
+
+// ─────────────────────────────────────────────────────────
+//  TOUR DATES — wall calendar popup (rows from TOUR_DATES in SHOW CONFIG)
+// ─────────────────────────────────────────────────────────
+function openTourDates() {
+  resetPopupExtras();
+  popupIcon.textContent  = '♫';
+  popupTitle.textContent = 'TOUR DATES';
+  popupBody.textContent  = '';
+  if (!TOUR_DATES.length) {
+    const empty = document.createElement('div');
+    empty.className = 'tour-empty';
+    empty.textContent = 'MORE DATES SOON';
+    popupBody.appendChild(empty);
+  }
+  for (const show of TOUR_DATES) {
+    const row = document.createElement('div');
+    row.className = 'tour-row';
+    const date = document.createElement('span');
+    date.className = 'tour-date';
+    date.textContent = show.date || '';
+    const city = document.createElement('span');
+    city.className = 'tour-city';
+    city.textContent = show.city || '';
+    row.append(date, city);
+    if (show.url) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tour-btn';
+      btn.textContent = 'TICKETS';
+      btn.addEventListener('click', () => { TanaAudio.play('ui_click'); openTicketLink(show.url, 'calendar'); });
+      row.appendChild(btn);
+    } else {
+      const soon = document.createElement('span');
+      soon.className = 'tour-soon';
+      soon.textContent = 'SOON';
+      row.appendChild(soon);
+    }
+    popupBody.appendChild(row);
+  }
+  emailWrap.style.display = 'none';
+  popupOverlay.classList.add('active');
+  popupOpen = true;
+  TanaAudio.play('ui_open');
+}
+// Exported for other features: Chris can open the calendar, and his BUY TICKETS should call
+// openTicketLink(TICKET_URL, 'chris') from its tap handler so the click is counted.
+window.openTourDates  = openTourDates;
+window.openTicketLink = openTicketLink;
 
 // ─────────────────────────────────────────────────────────
 //  SCOREBOARD — Zombie Street leaderboard popup (assets/leaderboard.js).
@@ -3488,6 +3647,7 @@ function initMultiplayer() {
       'https://bqhltjtktpaoctymmjrc.supabase.co',
       'sb_publishable_75Z_fkmYckjBRFmI2jol6A_Czi0estn'
     );
+    _sharedSb = sb;   // reused by trackTicketClick() (TOUR DATES / ticket click counting)
 
     // ── Room presence ──
     const presenceMap  = new Map();
