@@ -389,9 +389,10 @@
       opacity: 0; pointer-events: none; transition: opacity 0.15s;
     }
     #wd-toast.show { opacity: 1; }
+    #popup-box:not(.wardrobe) #wd-toast { display: none; }   /* never leaks into the next popup */
 
-    /* ── CHRIS DIALOGUE BOX — bottom of the screen: text + choices on the left,
-          framed portrait + CHRIS name plate on the right. Below popups (30). ── */
+    /* ── NPC DIALOGUE BOX (Chris, SECURITY) — bottom of the screen: text + choices on the left,
+          framed portrait + name plate on the right. Below popups (30). ── */
     #npc-dialog {
       display: none;
       position: absolute; z-index: 25;
@@ -1012,8 +1013,8 @@
     </div>
   </div>
 
-  <!-- Chris dialogue box (see "CHRIS — DIALOGUE BOX" in the script) -->
-  <div id="npc-dialog" role="dialog" aria-label="Chris">
+  <!-- Shared NPC dialogue box: Chris, SECURITY (see "NPC DIALOGUE BOX" in the script) -->
+  <div id="npc-dialog" role="dialog" aria-label="Dialogue">
     <div class="dlg-main">
       <div id="dlg-text" aria-live="polite"></div>
       <div id="dlg-more">▼</div>
@@ -2636,7 +2637,8 @@ window.addEventListener('keydown', e => {
   keys[e.key] = true;
    const _t = e.target;
   const _typing = _t && (_t.tagName === 'INPUT' || _t.tagName === 'TEXTAREA');
-  if (!_typing && (e.key === 'e' || e.key === 'E')) tryInteract();
+  // Ignore key auto-repeat: holding E must not run through a dialogue (e.g. Chris's BUY TICKETS) or flicker a popup.
+  if (!_typing && !e.repeat && (e.key === 'e' || e.key === 'E')) tryInteract();
   if (e.key === 'Escape') { closePopup(); closeChatPopup(); closeTV(); }
   if (!_typing && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))
     e.preventDefault();
