@@ -83,6 +83,25 @@
     return getIds().filter(id => (o[String(id)] || '') === me);
   }
 
+  // Signed-in player's id (rows they saved carry it as user_id → "YOU" on any device), else null.
+  function myUid() {
+    try { const A = window.TanaAuth; return A && A.isSignedIn() && A.user ? A.user.id : null; } catch (_) { return null; }
+  }
+  // Rows this page saved under the account (user_id set), so the game-over claim knows which runs are.
+  const accountRows = new Set();
+  function isAccountRow(id) { return accountRows.has(String(id)); }
+
+  // Cap a request so a slow / blocked server fails instead of hanging.
+  function capped(p, ms) {
+    return Promise.race([Promise.resolve(p), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms || 10000))]);
+  }
+  // A signed-in insert refused because the session is no longer valid (expired / signed out elsewhere).
+  function authRefused(err) {
+    const t = String((err && (err.message || err.details || err.hint)) || '').toLowerCase();
+    const c = String((err && err.code) || '');
+    return c === '42501' || c === 'PGRST301' || c === 'PGRST303' || t.includes('jwt') || t.includes('row-level security');
+  }
+
   // ── Week boundary: Monday 00:00 America/New_York, as an ISO UTC string ──
   const _etFmt = new Intl.DateTimeFormat('en-US', {
     timeZone: BOARD_TZ, hourCycle: 'h23',
@@ -151,8 +170,16 @@
         if (A.profile && A.profile.display_name && !A.profile._fallback) row.name = safeName(A.profile.display_name);
       }
     } catch (_) {}
-    const { data, error } = await client().from(TABLE).insert(row).select('id').single();
+    let { data, error } = await capped(client().from(TABLE).insert(row).select('id').single());
+    if (error && row.user_id && authRefused(error)) {
+      // The session died mid-run: save the run anyway, as a guest row under the name the player typed.
+      console.warn('[TanaBoard] account save refused, saving as guest:', error);
+      delete row.user_id;
+      row.name = safeName(name);
+      ({ data, error } = await capped(client().from(TABLE).insert(row).select('id').single()));
+    }
     if (error) throw error;
+    if (row.user_id) accountRows.add(String(data.id)); else accountRows.delete(String(data.id));
     saveId(data.id);
     setOwner(data.id, getContact()); // belongs to whoever's contact is saved now (or nobody)
     return data.id;
@@ -165,7 +192,7 @@
       .order('score', { ascending: false })
       .order('created_at', { ascending: true })
       .limit(TOP_N);
-    const { data, error } = await q;
+    const { data, error } = await capped(q);
     if (error) throw error;
     return data || [];
   }
@@ -175,7 +202,7 @@
     try {
       let q = client().from(TABLE).select('id', { count: 'exact', head: true }).gt('score', score);
       q = weeklyFilter(q, tab);
-      const { count, error } = await q;
+      const { count, error } = await capped(q);
       if (error) throw error;
       return 1 + (count || 0);
     } catch (e) {
@@ -184,31 +211,54 @@
     }
   }
 
-  // The player's best saved row for this tab, plus its rank (or null).
+  // The player's best saved row for this tab, plus its rank (or null): rows saved on this device
+  // (guest logic, unchanged) and, when signed in, every row of the account (any device).
   async function myBest(tab) {
     const ids = myIds();
-    if (!ids.length) return null;
-    let q = client().from(TABLE).select('id,name,score,wave,from_app,user_id').in('id', ids);
-    q = weeklyFilter(q, tab).order('score', { ascending: false }).limit(1);
-    const { data, error } = await q;
-    if (error) throw error;
-    if (!data || !data.length) return null;
-    const rank = await fetchRank(data[0].score, tab);
-    return rank == null ? null : Object.assign({}, data[0], { rank });
+    const uid = myUid();
+    if (!ids.length && !uid) return null;
+    const one = async filter => {
+      let q = filter(client().from(TABLE).select('id,name,score,wave,from_app,user_id'));
+      q = weeklyFilter(q, tab).order('score', { ascending: false }).limit(1);
+      const { data, error } = await capped(q);
+      if (error) throw error;
+      return (data && data[0]) || null;
+    };
+    const found = await Promise.all([
+      ids.length ? one(q => q.in('id', ids)) : null,
+      uid ? one(q => q.eq('user_id', uid)) : null,
+    ]);
+    const best = found.filter(Boolean).sort((a, b) => b.score - a.score)[0];
+    if (!best) return null;
+    const rank = await fetchRank(best.score, tab);
+    return rank == null ? null : Object.assign({}, best, { rank });
   }
 
   // Contact → Google Apps Script ONLY (never Supabase). No Content-Type header
   // and mode:'no-cors' for the same reason as the room-1 signup form: Apps
   // Script answers with a redirect that has no CORS headers, and we don't read it.
-  async function linkContact({ rowId, score, name, contact }) {
-    const c = String(contact || '').trim();
-    try { localStorage.setItem(CONTACT_KEY, c); } catch (_) {}
-    await fetch(APPS_SCRIPT_URL, {
-      method: 'POST',
-      mode: 'no-cors',
-      body: JSON.stringify({ type: 'score', rowId, score, name, contact: c }),
-    });
-    setOwner(rowId, c); // this run now shows "YOU" for this contact only
+  // access_token (signed in): sent INSTEAD of a contact — the Apps Script verifies the session token
+  // itself and reads the account from it; nothing typed or claimed by the page is trusted.
+  // 8 s cap; throws on a network error / timeout.
+  async function linkContact({ rowId, score, name, contact, access_token }) {
+    const c = access_token ? '' : String(contact || '').trim();
+    if (!access_token) { try { localStorage.setItem(CONTACT_KEY, c); } catch (_) {} }
+    const body = access_token
+      ? { type: 'score', rowId, score, access_token }
+      : { type: 'score', rowId, score, name, contact: c };
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const t = setTimeout(() => { if (ctl) ctl.abort(); }, 8000);
+    try {
+      await fetch(APPS_SCRIPT_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        body: JSON.stringify(body),
+        signal: ctl ? ctl.signal : undefined,
+      });
+    } finally { clearTimeout(t); }
+    // This run now shows "YOU" for this contact only (signed in: for whoever is on this device,
+    // and by user_id on any device).
+    setOwner(rowId, access_token ? getContact() : c);
     return true;
   }
 
@@ -306,11 +356,13 @@
         if (my !== token) return; // a newer tab switch superseded this one
         if (!rows.length) { msg('NO SCORES YET'); return; }
         const mine = new Set(myIds().map(String));
+        const uid = myUid();   // signed in → the account's rows are "YOU" too, from any device
+        const isMine = r => mine.has(String(r.id)) || (!!uid && r.user_id === uid);
         const ol = el('ol', 'tb-list');
         let hiEl = null;
         rows.forEach((r, i) => {
           const isHi = hiId !== null && String(r.id) === hiId;
-          const li = rowEl(i + 1, r, mine.has(String(r.id)), isHi, false);
+          const li = rowEl(i + 1, r, isMine(r), isHi, false);
           if (isHi) hiEl = li;
           ol.appendChild(li);
         });
@@ -348,6 +400,6 @@
   window.TanaBoard = {
     APPS_SCRIPT_URL,
     weekStartISO, submit, fetchTop, fetchRank, myBest, linkContact, render,
-    getIds, getContact, myIds,
+    getIds, getContact, myIds, isAccountRow,
   };
 })();

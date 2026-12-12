@@ -16,6 +16,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script src="assets/auth.js"></script>   <!-- the ONE Supabase client + accounts (TanaAuth); before leaderboard.js -->
   <script src="assets/nametag.js"></script>   <!-- drawNameTag() + .name-verified (overhead names, lists) -->
+  <script src="assets/skins.js"></script>     <!-- TANA_SKINS: the one list of player skins -->
+  <script src="assets/panel.js"></script>     <!-- TanaPanel: panel sizes, one scroller per panel, ESC / backdrop close -->
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -23,6 +25,8 @@
     html {
       height: 100%;
       overflow: hidden;
+      -webkit-text-size-adjust: 100%;   /* iOS: no automatic text enlarging (kept text at one size) */
+      text-size-adjust: 100%;
     }
 
     body {
@@ -93,12 +97,6 @@
       color: #4ecca3;
       letter-spacing: 3px;
     }
-    #rotate-sub {
-      font-family: 'Press Start 2P', monospace;
-      font-size: 6px;
-      color: #333355;
-      letter-spacing: 1px;
-    }
     @media (hover: none) and (pointer: coarse) and (orientation: portrait) {
       #rotate-screen { display: flex; }
       /* nothing may render on top of the ROTATE DEVICE screen: hide every touch control */
@@ -144,10 +142,10 @@
       align-items: center;
       justify-content: center;
       /* keep content out of browser chrome / notch / home bar */
-      padding: max(env(safe-area-inset-top, 0px), 12px)
-               max(env(safe-area-inset-right, 0px), 12px)
-               max(env(safe-area-inset-bottom, 0px), 12px)
-               max(env(safe-area-inset-left, 0px), 12px);
+      padding: max(env(safe-area-inset-top, 0px), var(--tp-margin))
+               max(env(safe-area-inset-right, 0px), var(--tp-margin))
+               max(env(safe-area-inset-bottom, 0px), var(--tp-margin))
+               max(env(safe-area-inset-left, 0px), var(--tp-margin));
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.15s ease;
@@ -155,43 +153,37 @@
     }
     #popup-overlay.active { opacity: 1; pointer-events: all; }
 
+    /* Header (icon + title on one line) and ✕ stay put; #popup-scroll is the only thing that scrolls. */
     #popup-box {
+      --tp-bg: #09091a;
       background: #09091a;
       border: 2px solid #4ecca3;
       box-shadow: 0 0 40px rgba(78,204,163,0.3), 0 0 0 1px #0a0a14;
-      padding: 26px 28px 22px;
-      width: min(360px, 92%);
-      /* never taller than the safe visible area */
-      max-height: calc(100svh - 40px);
-      max-height: calc(100vh - 40px); /* fallback for older browsers */
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
+      padding: 0;
+      width: var(--tp-w);
+      max-height: var(--tp-h);   /* never taller than the safe visible area (panel.js: vh, then dvh) */
+      display: flex; flex-direction: column;
+      overflow: hidden;
       position: relative;
       animation: popIn 0.12s ease forwards;
     }
+    #popup-head {
+      flex: none; display: flex; align-items: center; gap: 8px;
+      min-height: 40px; padding: 10px 48px 9px 16px;
+      border-bottom: 1px solid #1a2a20;
+    }
+    #popup-scroll { flex: 1 1 auto; padding: 12px 16px 16px; }
     @keyframes popIn {
       from { transform: scale(0.9); opacity: 0; }
       to   { transform: scale(1);   opacity: 1; }
     }
 
-    #popup-close {
-      position: absolute; top: 0; right: 0;
-      background: none; border: none;
-      color: #4ecca3; font-family: 'Press Start 2P', monospace;
-      font-size: 9px; cursor: pointer;
-      /* 44×44 minimum tap target */
-      min-width: 44px;
-      min-height: 44px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    #popup-close:hover { color: #fff; }
-    #popup-icon   { font-size: 24px; margin-bottom: 10px; }
+    /* #popup-close is a .tp-x (assets/panel.js): top-right, 44×44, never scrolls. */
+    #popup-icon   { flex: none; font-size: calc(var(--tp-head) + 3px); line-height: 1; color: #4ecca3; }
+    #popup-icon:empty { display: none; }
     #popup-title  {
-      font-size: 10px; color: #4ecca3;
-      margin-bottom: 14px; padding-bottom: 10px;
-      border-bottom: 1px solid #1a2a20;
+      min-width: 0; font-size: var(--tp-head); line-height: 1.4; color: #4ecca3;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       text-shadow: 0 0 8px rgba(78,204,163,0.4);
     }
     #popup-body   { font-size: 7.5px; color: #b0b8d0; line-height: 2.2; }
@@ -214,14 +206,16 @@
       border-color: #f9c74f;
       box-shadow: 0 0 50px rgba(249,199,79,0.55), inset 0 0 0 1px #2a1f08;
     }
-    #popup-box.plaque #popup-title {
-      color: #f9c74f; border-bottom-color: #2a1f08;
-      text-shadow: 0 0 8px rgba(249,199,79,0.45);
+    #popup-box.plaque { --tp-x: #f9c74f; }
+    #popup-box.plaque #popup-head { border-bottom-color: #2a1f08; }
+    #popup-box.plaque #popup-title, #popup-box.plaque #popup-icon {
+      color: #f9c74f; text-shadow: 0 0 8px rgba(249,199,79,0.45);
     }
 
     /* Scoreboard popup — a little wider; the board itself is TanaBoard.render(). */
-    #popup-box.board { width: min(400px, 92%); border-color: #e94560; box-shadow: 0 0 40px rgba(233,69,96,0.3), 0 0 0 1px #0a0a14; }
-    #popup-box.board #popup-title { color: #e94560; text-shadow: 0 0 8px rgba(233,69,96,0.4); }
+    #popup-box.board { --tp-x: #e94560; border-color: #e94560; box-shadow: 0 0 40px rgba(233,69,96,0.3), 0 0 0 1px #0a0a14; }
+    #popup-box.board #popup-title, #popup-box.board #popup-icon { color: #e94560; text-shadow: 0 0 8px rgba(233,69,96,0.4); }
+    #popup-box.board #popup-head { border-bottom-color: #2a1420; }
     #popup-board { margin-top: 4px; }
 
     /* Fallback "OPEN LINK" button: a real <a>, so the tap itself is the user
@@ -267,9 +261,8 @@
     .tour-empty { text-align: center; color: #f9c74f; padding: 10px 0; }
 
     /* ── STUDIO PC popup (studio desk): JOIN LIST | HIGH SCORES tabs. Only when #popup-box.pc. ── */
-    #pc-tabs { display: none; gap: 6px; margin: -4px 0 14px; }
+    #pc-tabs { display: none; gap: 6px; margin: 0 0 12px; }
     #popup-box.pc #pc-tabs { display: flex; }
-    #popup-box.pc { width: min(400px, 92%); }
     .pc-tab {
       flex: 1; min-height: 40px;
       background: transparent; border: 1px solid #1a3a2a; color: #3f7a66;
@@ -303,18 +296,34 @@
       text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px;
     }
     .pf-signout:hover { color: #e94560; }
+    .pf-phone { align-items: center; }
+    .pf-phone .pf-v { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+    .pf-btn {
+      min-height: 30px; padding: 0 10px; cursor: pointer;
+      background: rgba(78,204,163,0.08); border: 1px solid #1a3a2a; color: #4ecca3;
+      font-family: 'Press Start 2P', monospace; font-size: 7px; letter-spacing: 1px;
+    }
+    .pf-btn:hover { border-color: #4ecca3; }
+    .pf-btn:disabled { opacity: 0.5; cursor: default; }
+    .pf-tel {
+      width: 140px; min-height: 30px; padding: 0 8px;
+      background: #0d0d20; border: 1px solid #1a3a2a; color: #fff;
+      font-family: 'Press Start 2P', monospace; font-size: 8px; letter-spacing: 1px;
+    }
+    .pf-tel:focus { outline: none; border-color: #4ecca3; }
+    .pf-err { color: #e94560; font-size: 6px; text-align: right; min-height: 0; padding: 4px 2px 0; }
+    .pf-err:empty { display: none; }
     .pc-offline { text-align: center; color: #e94560; font-size: 8px; padding: 24px 0; letter-spacing: 1px; }
     .pc-offline.pc-loading { color: #b0b8d0; }
 
     /* ── FAN WALL popup — pastel sticky notes, newest at the top right. Only when #popup-box.fan. ── */
     #fan-wall { display: none; }
     #popup-box.fan #fan-wall { display: block; }
-    #popup-box.fan { width: min(560px, 94%); }
-    #fan-count { text-align: right; font-size: 7px; color: #f9c74f; letter-spacing: 1px; margin: -6px 0 10px; min-height: 9px; }
-    #fan-grid {
+    #popup-box.fan { width: var(--tp-w-wide); }
+    #fan-count { text-align: right; font-size: 7px; color: #f9c74f; letter-spacing: 1px; margin: 10px 0 0; min-height: 9px; }
+    #fan-grid {                            /* no scroller of its own: the panel body scrolls */
       display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 14px 12px;
       direction: rtl;                      /* newest first → fills from the top RIGHT */
-      max-height: min(330px, 42vh); overflow-y: auto; -webkit-overflow-scrolling: touch;
       padding: 10px 6px 6px;
     }
     .fan-note {
@@ -337,7 +346,7 @@
     .fan-note.fresh { animation: fanPop 0.35s ease-out; }
     @keyframes fanPop { from { transform: scale(0.6) rotate(var(--tilt, 0deg)); opacity: 0; } to { transform: scale(1) rotate(var(--tilt, 0deg)); opacity: 1; } }
     .fan-msg { direction: ltr; grid-column: 1 / -1; text-align: center; color: #b0b8d0; font-size: 7px; padding: 26px 0; }
-    #fan-form { margin-top: 14px; border-top: 1px solid #1a2a20; padding-top: 12px; }
+    #fan-form { padding-bottom: 10px; border-bottom: 1px solid #1a2a20; }   /* on top: post without scrolling */
     .fan-row { display: flex; gap: 8px; align-items: stretch; }
     #fan-input { flex: 1; margin-bottom: 0; text-transform: uppercase; }
     #fan-pin {
@@ -346,15 +355,13 @@
       font-family: 'Press Start 2P', monospace; font-size: 8px; cursor: pointer;
     }
     #fan-pin:disabled { opacity: 0.5; cursor: default; }
-    .fan-meta { justify-content: space-between; margin-top: 8px; font-size: 6px; color: #5a6378; }
+    .fan-meta { justify-content: flex-end; margin-top: 6px; font-size: 6px; color: #5a6378; }
     #fan-counter.full { color: #e94560; }
     #fan-error { display: none; margin-top: 8px; font-size: 7px; color: #e94560; }
 
     /* ── TV CHANNELS carousel (#popup-box.channels) — big 16:9 card in the middle, neighbours
           peeking in from the sides, titling underneath. Card positions are set by layoutChannels(). ── */
-    #popup-box.channels { width: min(620px, 94%); padding-top: 20px; }
-    #popup-box.channels #popup-icon { display: none; }
-    #popup-box.channels #popup-title { margin-bottom: 10px; padding-bottom: 8px; }
+    #popup-box.channels { width: var(--tp-w-wide); }
     .ch-stage {
       position: relative; width: 100%;
       aspect-ratio: 16 / 7.4; max-height: 36vh; min-height: 120px;
@@ -427,15 +434,13 @@
     .ch-dots { display: flex; justify-content: center; gap: 6px; margin-top: 10px; }
     .ch-dots span { width: 6px; height: 6px; background: #1f3a30; }
     .ch-dots span.on { background: #4ecca3; box-shadow: 0 0 6px rgba(78,204,163,0.6); }
-    .ch-hint { margin-top: 10px; text-align: center; font-size: 6px; color: #3f7a66; letter-spacing: 1px; }
     @keyframes chNope { 25% { margin-left: -4px; } 75% { margin-left: 4px; } }
 
     /* ── WARDROBE panel (#popup-box.wardrobe) — teaser shell, see "WARDROBE" in the script ── */
-    #popup-box.wardrobe { width: min(500px, 94%); }
-    .wd-tabs { display: flex; gap: 6px; margin: -4px 0 12px; }
-    .wd-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px;
-      max-height: min(300px, 40vh); overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px;
+    #popup-box.wardrobe { width: var(--tp-w-wide); }
+    .wd-tabs { display: flex; gap: 6px; margin: 0 0 10px; }
+    .wd-grid {                             /* no scroller of its own: the panel body scrolls */
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; padding: 2px;
     }
     .wd-slot {
       position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
@@ -475,6 +480,15 @@
       opacity: 0; pointer-events: none; transition: opacity 0.15s;
     }
     #wd-toast.show { opacity: 1; }
+    #wd-toast.act { pointer-events: auto; display: flex; align-items: center; gap: 10px; }   /* toast with a button (SIGN IN) */
+    #wd-toast:not(.show) { pointer-events: none; }
+    .wd-toast-btn {
+      min-height: 32px; padding: 0 10px; cursor: pointer;
+      background: rgba(78,204,163,0.12); border: 1px solid #4ecca3; color: #4ecca3;
+      font-family: 'Press Start 2P', monospace; font-size: 7px;
+    }
+    .wd-slot.acct canvas { opacity: 0.55; }
+    .wd-acct { position: absolute; left: 0; right: 0; bottom: 7px; display: flex; justify-content: center; align-items: center; gap: 4px; font-size: 6px; letter-spacing: 1px; color: #f9c74f; }   /* under the sprite */
     #popup-box:not(.wardrobe) #wd-toast { display: none; }   /* never leaks into the next popup */
 
     /* ── NPC DIALOGUE BOX (Chris, SECURITY) — bottom of the screen: text + choices on the left,
@@ -599,10 +613,32 @@
       margin-top: 10px; display: none; text-align: center;
     }
 
-    #popup-hint {
-      margin-top: 14px; padding-top: 10px;
-      border-top: 1px solid #141430;
-      font-size: 6px; color: #2a2a44; text-align: center;
+    /* ── Touch landscape: panels go wide and use two columns where that saves height ── */
+    @media (hover: none) and (pointer: coarse) and (orientation: landscape) {
+      #popup-head { min-height: 34px; padding-top: 8px; padding-bottom: 7px; }
+      #popup-scroll { padding: 10px 14px 12px; }
+      #popup-box.pc { width: var(--tp-w-wide); }
+      /* JOIN LIST: the pitch on the left, the form on the right */
+      #popup-box.pc:not(.scores):not(.profile) #popup-scroll {
+        display: grid; grid-template-columns: 1fr 1.25fr; column-gap: 18px; align-items: start;
+      }
+      #popup-box.pc #pc-tabs { grid-column: 1 / -1; }
+      #popup-box.pc #email-wrap { margin-top: 0; }
+      /* PROFILE: rows in two columns */
+      .pf { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; }
+      .pf > .pf-head, .pf > .pf-err, .pf > .pf-signout, .pf > .pc-offline { grid-column: 1 / -1; }
+      .pf-head { padding-bottom: 8px; }
+      .pf-head canvas { width: 48px; height: 48px; }
+      .pf-row { padding: 7px 2px; }
+      .pf-signout { margin-top: 6px; min-height: 40px; }
+      /* fan wall + wardrobe: more columns, shorter tiles */
+      #fan-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+      .fan-note { min-height: 76px; }
+      .wd-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+      .wd-slot { min-height: 112px; }
+      .wd-slot canvas { width: 80px; height: 80px; }
+      .wd-locked-art { width: 80px; height: 80px; }
+      .wd-banner { margin-top: 10px; padding: 6px 10px; }
     }
 
     /* ────────────────────────────────────────
@@ -635,8 +671,8 @@
          showed as a black box), so the iframe is absolutely positioned. */
       position: relative;
       flex: 0 0 auto;
-      width: min(640px, 92vw, calc((100vh - 140px) * 16 / 9));          /* fallback */
-      width: min(640px, 92vw, calc((100svh - 140px) * 16 / 9));
+      width: min(640px, 92vw, calc((100vh - 110px) * 16 / 9));          /* fallback */
+      width: min(640px, 92vw, calc((100dvh - 110px) * 16 / 9));
       aspect-ratio: 16/9;
       border: 2px solid #4ecca3;
       box-shadow: 0 0 40px rgba(78,204,163,0.35);
@@ -653,18 +689,9 @@
        hide the joystick, chat and ACT buttons while a popup is up. */
     body.modal-open #touch-ui { display: none !important; }
 
-    #tv-btns { display: flex; gap: 10px; align-items: center; justify-content: center; }
-    #tv-close-btn {
-      font-family: 'Press Start 2P', monospace;
-      font-size: 7px; color: #4ecca3;
-      background: rgba(78,204,163,0.06);
-      border: 1px solid rgba(78,204,163,0.4);
-      padding: 10px 24px; cursor: pointer;
-      /* ensure a comfortable tap target */
-      min-height: 44px;
-      transition: background 0.1s;
+    #tv-overlay > .tp-x {
+      top: max(env(safe-area-inset-top, 0px), 4px); right: max(env(safe-area-inset-right, 0px), 4px);
     }
-    #tv-close-btn:hover { background: rgba(78,204,163,0.2); }
 
     /* Fallback if the YouTube embed refuses to load. */
     #tv-yt-link {
@@ -833,21 +860,25 @@
        small overlay (wardrobe → SIGN IN): #entry-screen.overlay. Logic: "ENTRY SCREEN" near the end of
        the main script; accounts: assets/auth.js (TanaAuth). ── -->
 <style>
+/* z-index 200 at body level: above #rotate-screen (which lives inside #game-container), so the
+   entry panel and the auth overlay work with the phone held upright. */
 #entry-screen {
   position: fixed; inset: 0; z-index: 200;
   background: rgba(5,5,10,0.97);
   display: flex; align-items: center; justify-content: center;
   font-family: 'Press Start 2P', monospace;
   box-sizing: border-box;
-  padding: max(env(safe-area-inset-top,0px),16px)
-           max(env(safe-area-inset-right,0px),16px)
-           max(env(safe-area-inset-bottom,0px),16px)
-           max(env(safe-area-inset-left,0px),16px);
+  padding: max(env(safe-area-inset-top,0px),var(--tp-margin))
+           max(env(safe-area-inset-right,0px),var(--tp-margin))
+           max(env(safe-area-inset-bottom,0px),var(--tp-margin))
+           max(env(safe-area-inset-left,0px),var(--tp-margin));
 }
 #entry-screen.overlay { background: rgba(5,5,10,0.88); }
 #entry-card {
+  --tp-bg: #07070f;
   position: relative;
-  max-width: 400px; width: 100%;
+  width: var(--tp-w);
+  display: flex; flex-direction: column;
   padding: 16px;
   background: #07070f;
   border: 2px solid #4ecca3;
@@ -855,14 +886,13 @@
   text-align: center;
   box-sizing: border-box;
   max-height: 100%;                       /* last resort only: every view fits 360×640 / 640×360 */
-  overflow-x: hidden;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;                       /* #entry-body is the one scroller; tabs + ✕ stay put */
 }
 #entry-card [hidden] { display: none !important; }
+#entry-body { flex: 1 1 auto; margin: 0 -6px; padding: 0 6px 2px; }   /* room for focus glows */
 
 /* ── tabs: three equal, active one filled teal ── */
-#entry-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+#entry-tabs { flex: none; display: flex; gap: 6px; margin-bottom: 14px; }
 .entry-tab {
   flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 4px;
   background: transparent; border: 1px solid #4ecca3; color: #4ecca3;
@@ -874,17 +904,11 @@
 .entry-tab.on { background: #4ecca3; color: #07070f; }
 #entry-screen.overlay .entry-tab[data-tab="guest"] { display: none; }   /* already in the game */
 
-/* close ✕ — overlay mode only; sits on the card's corner so it costs no height */
-#entry-close {
-  display: none;
-  position: absolute; top: 4px; right: 4px; z-index: 1;
-  width: 28px; height: 28px; padding: 0;
-  background: #07070f; border: 1px solid #4ecca3; color: #4ecca3;
-  font-family: inherit; font-size: 9px; cursor: pointer;
-}
-#entry-close::before { content: ''; position: absolute; inset: -8px; }   /* 44px tap area */
-#entry-screen.overlay #entry-close { display: block; }
-#entry-screen.overlay #entry-card { padding-top: 40px; }
+/* close ✕ (.tp-x, 44×44) — overlay mode only; sits beside the tabs so it costs no height */
+#entry-close { display: none; }
+#entry-screen.overlay #entry-close { display: flex; }
+#entry-screen.overlay #entry-tabs { padding-right: 40px; }
+#entry-screen.overlay #entry-tabs[hidden] + #entry-body { margin-top: 28px; }   /* views without tabs */
 
 /* ── views: one at a time ── */
 .entry-view { display: none; }
@@ -903,6 +927,10 @@
   box-shadow: 0 0 12px rgba(78,204,163,0.45);
 }
 .skin-btn:hover { border-color: rgba(78,204,163,0.6); }
+.skin-btn { position: relative; }
+.skin-btn .skin-lock { display: none; position: absolute; top: 3px; right: 3px; color: #f9c74f; line-height: 0; }
+.skin-btn.need-acct .skin-lock { display: block; }            /* account-only skin, signed out */
+.skin-btn.need-acct .skin-thumb { opacity: 0.45; }
 .skin-thumb {
   display: block; width: 56px; height: 56px;
   image-rendering: pixelated; image-rendering: crisp-edges;
@@ -981,8 +1009,7 @@
              max(env(safe-area-inset-bottom,0px),8px)
              max(env(safe-area-inset-left,0px),12px);
   }
-  #entry-card { max-width: 600px; padding: 12px 14px; }
-  #entry-screen.overlay #entry-card { padding-top: 12px; padding-right: 44px; }
+  #entry-card { width: min(92vw, 600px); padding: 12px 14px; }
   #entry-tabs { margin-bottom: 10px; }
   .entry-view.split.on { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 8px; align-items: center; }
   .entry-view.split.on > * { grid-column: 2; }
@@ -996,20 +1023,17 @@
 
 <div id="entry-screen">
   <div id="entry-card" role="dialog" aria-modal="true" aria-label="Play TANA.EXE">
-    <button type="button" id="entry-close" aria-label="Close">✕</button>
+    <button type="button" id="entry-close" class="tp-x" aria-label="Close">✕</button>
     <div id="entry-tabs" role="tablist">
       <button type="button" class="entry-tab" role="tab" data-tab="signup">SIGN UP</button>
       <button type="button" class="entry-tab" role="tab" data-tab="signin">SIGN IN</button>
       <button type="button" class="entry-tab" role="tab" data-tab="guest">GUEST</button>
     </div>
+    <div id="entry-body"><!-- the views: the card's one scrolling element -->
 
     <!-- SIGN UP -->
     <form class="entry-view split" data-view="signup" novalidate>
-      <div class="skin-slot"><div class="name-skin-row" role="group" aria-label="Skin">
-        <button type="button" class="skin-btn active" data-skin="0"><img class="skin-thumb" src="assets/spritetestf2PRV.png" alt="Skin 0"></button>
-        <button type="button" class="skin-btn" data-skin="1"><img class="skin-thumb" src="assets/girlspritePRV.png" alt="Skin 1"></button>
-        <button type="button" class="skin-btn" data-skin="2"><img class="skin-thumb" src="assets/mascotspritePRV.png" alt="Skin 2"></button>
-      </div></div>
+      <div class="skin-slot"><div class="name-skin-row" role="group" aria-label="Skin"><!-- buttons from TANA_SKINS (assets/skins.js) --></div></div>
       <input class="entry-input entry-name" name="display_name" type="text" maxlength="12" placeholder="NAME" aria-label="Name"
              autocomplete="nickname" autocapitalize="characters" autocorrect="off" spellcheck="false">
       <input class="entry-input" name="email" type="email" placeholder="EMAIL" aria-label="Email"
@@ -1070,6 +1094,7 @@
     <div class="entry-view" data-view="loading"><div class="entry-head dim">LOADING...</div></div>
 
     <div id="entry-msg" role="status" aria-live="polite"></div>
+    </div><!-- /#entry-body -->
   </div>
 </div>
 
@@ -1079,23 +1104,32 @@
   background: rgba(5,5,10,0.97);
   display: none; align-items: center; justify-content: center;
   font-family: 'Press Start 2P', monospace;
-  padding: max(env(safe-area-inset-top,0px),20px)
-           max(env(safe-area-inset-right,0px),20px)
-           max(env(safe-area-inset-bottom,0px),20px)
-           max(env(safe-area-inset-left,0px),20px);
+  padding: max(env(safe-area-inset-top,0px),var(--tp-margin))
+           max(env(safe-area-inset-right,0px),var(--tp-margin))
+           max(env(safe-area-inset-bottom,0px),var(--tp-margin))
+           max(env(safe-area-inset-left,0px),var(--tp-margin));
 }
 #bouncer-card {
-  max-width: 380px; width: 100%;
-  padding: 30px 26px;
+  --tp-bg: #07070f; --tp-x: #e94560; --tp-bar: #e94560;
+  position: relative;
+  width: var(--tp-w);
   background: #07070f;
   border: 2px solid #e94560;
   box-shadow: 0 0 40px rgba(233,69,96,0.3), inset 0 0 0 1px #220a10;
   text-align: center;
-  display: flex; flex-direction: column; align-items: center; gap: 18px;
+  display: flex; flex-direction: column;
   box-sizing: border-box;
-  max-height: calc(100svh - 40px);
-  max-height: calc(100vh - 40px);
-  overflow-y: auto;
+  max-height: var(--tp-h);
+  overflow: hidden;
+}
+#bouncer-body {
+  flex: 1 1 auto; padding: 24px 22px;
+  display: flex; flex-direction: column; align-items: center; gap: 16px;
+}
+#bouncer-img { width: 96px; }
+@media (max-height: 500px) {
+  #bouncer-body { padding: 14px 18px; gap: 10px; }
+  #bouncer-img { width: 64px; }
 }
 #bouncer-join { transition: opacity 0.2s, box-shadow 0.2s; }
 #bouncer-vip::placeholder { color: #1a3a2a; }
@@ -1104,14 +1138,17 @@
 
 <div id="bouncer-overlay">
   <div id="bouncer-card">
-    <img src="assets/bouncerQfull.webp" width="96" style="image-rendering:pixelated;image-rendering:crisp-edges;display:block" alt="">
+    <button type="button" id="bouncer-close" class="tp-x" aria-label="Close">✕</button>
+    <div id="bouncer-body">
+    <img id="bouncer-img" src="assets/bouncerQfull.webp" width="96" style="image-rendering:pixelated;image-rendering:crisp-edges;display:block" alt="">
     <div style="color:#e94560;font-size:12px;letter-spacing:3px;text-shadow:0 0 14px rgba(233,69,96,0.8)">ROOM FULL</div>
     <div id="bouncer-count" style="color:#4ecca3;font-size:9px;letter-spacing:2px">— / 50 PLAYERS</div>
     <div style="color:#b0b8d0;font-size:7px;letter-spacing:2px;line-height:1.8">QUEUED FOR ENTRY — HANG TIGHT</div>
     <button id="bouncer-join" disabled
-      style="width:100%;background:rgba(78,204,163,0.10);border:1px solid #4ecca3;color:#4ecca3;font-family:'Press Start 2P',monospace;font-size:8px;letter-spacing:2px;padding:12px 24px;cursor:pointer;outline:none;min-height:44px;opacity:0.35">JOIN →</button>
+      style="width:100%;background:rgba(78,204,163,0.10);border:1px solid #4ecca3;color:#4ecca3;font-family:'Press Start 2P',monospace;font-size:8px;letter-spacing:2px;padding:12px 24px;cursor:pointer;outline:none;min-height:44px;opacity:0.35">JOIN</button>
     <input id="bouncer-vip" type="password" placeholder="ACCESS CODE" autocomplete="off"
       style="width:100%;box-sizing:border-box;background:#080818;border:1px solid rgba(78,204,163,0.3);color:#4ecca3;font-family:'Press Start 2P',monospace;font-size:7px;padding:10px 12px;outline:none;text-align:center;text-transform:uppercase;caret-color:#4ecca3">
+    </div>
   </div>
 </div>
 
@@ -1123,8 +1160,9 @@
   font-family: 'Press Start 2P', monospace;
 }
 #chat-card {
-  width: 340px; max-width: calc(100vw - 32px);
-  padding: 20px 20px 16px;
+  position: relative;
+  width: var(--tp-w);
+  padding: 12px 48px 12px 12px;   /* right: room for the ✕ */
   background: #07070f;
   border: 2px solid #4ecca3;
   box-shadow: 0 0 30px rgba(78,204,163,0.2), inset 0 0 0 1px #0d2218;
@@ -1149,8 +1187,8 @@
 
 <div id="chat-popup">
   <div id="chat-card">
-    <input id="chat-input" type="text" maxlength="40" placeholder="SAY SOMETHING..." autocomplete="off">
-    <div style="color:#2a3a4a;font-size:6px;letter-spacing:1px;text-align:center">ENTER TO SEND · ESC TO CANCEL</div>
+    <input id="chat-input" type="text" maxlength="40" placeholder="SAY SOMETHING..." autocomplete="off" enterkeyhint="send">
+    <button type="button" id="chat-close" class="tp-x" aria-label="Close" style="top:50%;transform:translateY(-50%)">✕</button>
   </div>
 </div>
 
@@ -1162,7 +1200,6 @@
   <div id="rotate-screen">
     <div id="rotate-icon">⟳</div>
     <div id="rotate-msg">ROTATE DEVICE</div>
-    <div id="rotate-sub">this game is landscape only</div>
   </div>
 
   <canvas id="gameCanvas"></canvas>
@@ -1171,9 +1208,9 @@
   <!-- Info / Email popup -->
   <div id="popup-overlay">
     <div id="popup-box">
-      <button id="popup-close">✕</button>
-      <div id="popup-icon"></div>
-      <div id="popup-title"></div>
+      <div id="popup-head"><span id="popup-icon"></span><span id="popup-title"></span></div>
+      <button id="popup-close" class="tp-x" type="button" aria-label="Close">✕</button>
+      <div id="popup-scroll"><!-- the panel body: the ONE scrolling element -->
       <!-- STUDIO PC tabs (shown only on the studio desk popup: #popup-box.pc) -->
       <div id="pc-tabs" role="tablist">
         <button type="button" class="pc-tab" id="pc-tab-join"   role="tab" data-tab="join">JOIN LIST</button>
@@ -1189,7 +1226,7 @@
         <input id="name-input"  class="form-input" type="text"  placeholder="your name" autocomplete="name">
         <input id="email-input" class="form-input" type="email" placeholder="your@email.com " autocomplete="email">
         <input id="phone-input" class="form-input" type="tel"   placeholder="phone # " autocomplete="tel">
-        <button id="email-submit">JOIN THE LIST →</button>
+        <button id="email-submit">JOIN THE LIST</button>
         <div id="form-error"></div>
         <div id="email-ok">✓ YOU'RE ON THE LIST</div>
       </div>
@@ -1198,21 +1235,20 @@
       <div id="pc-profile"></div>
       <!-- FAN WALL popup body (shown only when #popup-box.fan) -->
       <div id="fan-wall">
-        <div id="fan-count"></div>
-        <div id="fan-grid"></div>
         <div id="fan-form">
           <div class="fan-row">
             <input id="fan-input" class="form-input" type="text" maxlength="80" placeholder="LEAVE A MESSAGE FOR TANA..." autocomplete="off">
             <button type="button" id="fan-pin">PIN IT</button>
           </div>
           <div class="fan-row fan-meta">
-            <span id="fan-hint">ONE NOTE PER MINUTE. KEEP IT LOVE.</span>
             <span id="fan-counter">0/80</span>
           </div>
           <div id="fan-error"></div>
         </div>
+        <div id="fan-count"></div>
+        <div id="fan-grid"></div>
       </div>
-      <div id="popup-hint">[ tap ✕ or press ESC to close ]</div>
+      </div><!-- /#popup-scroll -->
     </div>
   </div>
 
@@ -1224,9 +1260,7 @@
         allow="autoplay; encrypted-media; picture-in-picture"></iframe>
     </div>
     <a id="tv-yt-link" href="https://www.youtube.com/" target="_blank" rel="noopener">WATCH ON YOUTUBE ↗</a>
-    <div id="tv-btns">
-      <button id="tv-close-btn">✕  CLOSE</button>
-    </div>
+    <button id="tv-close-btn" class="tp-x" type="button" aria-label="Close">✕</button>
   </div>
 
   <!-- Shared NPC dialogue box: Chris, SECURITY (see "NPC DIALOGUE BOX" in the script) -->
@@ -1500,11 +1534,20 @@ if (NIGHT_LIGHTING && lightingTime === 'day') {
   lightMulImg.addEventListener('error', () => fallBackToPlainRoom(LIGHTING_SET.mul), { once: true });
   lightScrImg.addEventListener('error', () => fallBackToPlainRoom(LIGHTING_SET.scr), { once: true });
 }
-const skinImgs = [
-  loadImg('assets/spritetestf2.png'),
-  loadImg('assets/girlsprite.png'),
-  loadImg('assets/mascotsprite.png')
-];
+// Player skins: assets/skins.js (TANA_SKINS) is the one list; skinImgs[index] is that skin's sheet.
+// (If skins.js didn't load, the OG skin alone keeps the game drawable.)
+const SKINS = (window.TANA_SKINS && window.TANA_SKINS.length) ? window.TANA_SKINS
+  : [{ index: 0, id: 'skin_0', name: 'OG', sheet: 'assets/spritetestf2.png', thumb: 'assets/spritetestf2PRV.png', access: 'free' }];
+const skinImgs = [];
+SKINS.forEach(sk => { skinImgs[sk.index] = loadImg(sk.sheet); });
+const skinOf = i => SKINS.find(sk => sk.index === Number(i));
+// Any unknown / out-of-range index (old localStorage, a remote player on a newer version) → skin 0.
+function safeSkin(i) { const n = typeof i === 'number' ? i : parseInt(i, 10); return skinOf(n) ? n : 0; }
+// 'free' → anyone; 'account' → signed in only; 'locked' → nobody yet.
+function skinWearable(i, signedIn) {
+  const sk = skinOf(i);
+  return !!sk && sk.access !== 'locked' && (sk.access === 'free' || (sk.access === 'account' && !!signedIn));
+}
 
 const chrisSpriteImg  = loadImg('assets/chrissprite.webp');
 const bouncerNpcImg   = loadImg('assets/bouncernpcv2.png');
@@ -2334,7 +2377,9 @@ const popupBox  = document.getElementById('popup-box');
 const popupImg  = document.getElementById('popup-img');
 const popupLink = document.getElementById('popup-link');
 const popupBoard = document.getElementById('popup-board');
+const popupScroll = document.getElementById('popup-scroll');
 function resetPopupExtras() {
+  popupScroll.scrollTop = 0;   // every panel opens at its top
   popupImg.style.display = 'none';
   popupImg.removeAttribute('src');
   popupLink.style.display = 'none';
@@ -2360,7 +2405,7 @@ function openEmailPopup() {
   phoneInput.style.display   = 'block';
   emailSubmit.style.display  = 'block';
   emailSubmit.disabled       = false;
-  emailSubmit.textContent    = 'JOIN THE LIST →';
+  emailSubmit.textContent    = 'JOIN THE LIST';
   nameInput.value = '';
   emailInput.value = '';
   phoneInput.value = '';
@@ -2380,6 +2425,9 @@ function closePopup() {
 }
 
 document.getElementById('popup-close').addEventListener('click', closePopup);
+// One scroller (+ fade / touch scrollbar), ESC via closeTopOverlay, tap the backdrop to close.
+TanaPanel.scroller(popupBox, popupScroll);
+TanaPanel.overlay({ name: 'popup', z: 30, isOpen: () => popupOpen, close: () => closePopup(), backdrop: popupOverlay, card: popupBox });
 
 function showFormError(msg, fields) {
   formError.textContent = msg;
@@ -2447,7 +2495,7 @@ emailSubmit.addEventListener('click', async () => {
   } catch (err) {
     console.error('[TANA.EXE] Submit failed:', err);
     emailSubmit.disabled    = false;
-    emailSubmit.textContent = 'JOIN THE LIST →';
+    emailSubmit.textContent = 'JOIN THE LIST';
     showFormError('SOMETHING WENT WRONG — TRY AGAIN', []);
   }
 });
@@ -2529,6 +2577,58 @@ function renderProfileTab(container) {
   const best = row('BEST RUN', 'LOADING...');
   best.classList.add('dim');
 
+  // PHONE — goes ONLY to the Apps Script (profiles is public), with the session token so the script
+  // knows whose number it is. This device keeps just the masked '••• 1234', never the number.
+  const phoneKey = 'tana-phone-mask-' + A.user.id;
+  const phoneRow = mk('div', 'pf-row pf-phone');
+  const phoneErr = mk('div', 'pf-err');
+  root.append(phoneRow, phoneErr);
+  const paintPhone = editing => {
+    phoneRow.textContent = '';
+    phoneErr.textContent = '';
+    const v = mk('span', 'pf-v');
+    phoneRow.append(mk('span', 'pf-k', 'PHONE'), v);
+    if (!editing) {
+      let mask = null;
+      try { mask = localStorage.getItem(phoneKey); } catch (_) {}
+      if (mask) v.appendChild(mk('span', null, mask));
+      const b = mk('button', 'pf-btn', mask ? 'CHANGE' : '+ ADD');
+      b.type = 'button';
+      b.addEventListener('click', () => { TanaAudio.play('ui_click'); paintPhone(true); });
+      v.appendChild(b);
+      return;
+    }
+    const tel = mk('input', 'pf-tel');
+    tel.type = 'tel'; tel.inputMode = 'tel'; tel.autocomplete = 'tel'; tel.maxLength = 24;
+    tel.placeholder = 'PHONE #'; tel.setAttribute('aria-label', 'Phone number');
+    const save = mk('button', 'pf-btn', 'SAVE');
+    save.type = 'button';
+    const doSave = async () => {
+      if (save.disabled) return;
+      TanaAudio.play('ui_click');
+      const phone = tel.value.trim().replace(/[\s\-()[\]]/g, '');
+      if (!/^\+?\d{7,15}$/.test(phone)) { phoneErr.textContent = 'ENTER 7-15 DIGITS'; return; }
+      save.disabled = tel.disabled = true;
+      save.textContent = 'SAVING...';
+      phoneErr.textContent = '';
+      const ok = await savePhoneToSheet(A, phone);
+      if (my !== pfToken) return;   // the tab was redrawn meanwhile
+      if (ok === true) {
+        try { localStorage.setItem(phoneKey, '••• ' + phone.slice(-4)); } catch (_) {}
+        paintPhone(false);
+        return;
+      }
+      save.disabled = tel.disabled = false;
+      save.textContent = 'SAVE';
+      phoneErr.textContent = ok === 'SIGNED_OUT' ? 'SIGN IN AGAIN TO SAVE' : "COULDN'T SAVE. TRY AGAIN";
+    };
+    save.addEventListener('click', doSave);
+    tel.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSave(); } });
+    v.append(tel, save);
+    try { tel.focus({ preventScroll: true }); } catch (_) {}
+  };
+  paintPhone(false);
+
   const locked = mk('div', 'pf-row locked');
   const lk = mk('span', 'pf-k');
   lk.innerHTML = LOCK_SVG;
@@ -2566,6 +2666,31 @@ function renderProfileTab(container) {
       if (my === pfToken) best.textContent = 'OFFLINE';
     }
   })();
+}
+
+// Phone → Apps Script only: { type:'phone', access_token, name, phone }. The script reads the email /
+// user id from the token itself, so neither is sent. Same fetch style as JOIN LIST (no-cors, JSON body),
+// 8 s cap. Resolves true, 'SIGNED_OUT' (no live session) or false (network).
+async function savePhoneToSheet(A, phone) {
+  try {
+    const token = A && typeof A.accessToken === 'function' ? await A.accessToken() : null;
+    if (!token) return 'SIGNED_OUT';
+    const p = A.profile;
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const t = setTimeout(() => { if (ctl) ctl.abort(); }, 8000);
+    try {
+      await fetch(APPS_SCRIPT_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        body: JSON.stringify({ type: 'phone', access_token: token, name: (p && p.display_name) || playerName, phone }),
+        signal: ctl ? ctl.signal : undefined,
+      });
+    } finally { clearTimeout(t); }
+    return true;
+  } catch (e) {
+    console.warn('[TANA.EXE] phone save failed:', e);
+    return false;
+  }
 }
 
 // Signing in / out while the PC is open (another tab, the wardrobe's SIGN IN) swaps the first tab live.
@@ -2734,6 +2859,7 @@ function closeTV() {
 }
 
 document.getElementById('tv-close-btn').addEventListener('click', closeTV);
+TanaPanel.overlay({ name: 'tv', z: 35, isOpen: () => tvOpen, close: () => closeTV(), backdrop: tvOverlay, card: document.getElementById('tv-frame-wrap') });
 
 // ─────────────────────────────────────────────────────────
 //  TV CHANNELS carousel — [E] at the TV opens this first (cards from TV_CHANNELS in the config).
@@ -2903,13 +3029,7 @@ function openChannels() {
   dots.className = 'ch-dots';
   chDots = TV_CHANNELS.map(() => { const d = document.createElement('span'); dots.appendChild(d); return d; });
 
-  const hint = document.createElement('div');
-  hint.className = 'ch-hint';
-  hint.textContent = matchMedia('(hover: none) and (pointer: coarse)').matches
-    ? 'SWIPE OR TAP ‹ › · TAP THE SCREEN TO PLAY'
-    : '← → CHOOSE · E PLAY';
-
-  popupBody.append(stage, caption, dots, hint);
+  popupBody.append(stage, caption, dots);
 
   // Default: the waiting disk, else the first NEW channel, else CH 1.
   let def = diskPending() ? TV_CHANNELS.findIndex(c => c.disk) : -1;
@@ -3076,7 +3196,6 @@ window.addEventListener('keydown', e => {
   const _typing = _t && (_t.tagName === 'INPUT' || _t.tagName === 'TEXTAREA');
   // Ignore key auto-repeat: holding E must not run through a dialogue (e.g. Chris's BUY TICKETS) or flicker a popup.
   if (!_typing && !e.repeat && (e.key === 'e' || e.key === 'E')) tryInteract();
-  if (e.key === 'Escape') { closePopup(); closeChatPopup(); closeTV(); }
   if (!_typing && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))
     e.preventDefault();
 });
@@ -3199,8 +3318,9 @@ function closeChatPopup() {
   TanaAudio.play('ui_close');
 }
 
+document.getElementById('chat-close').addEventListener('click', closeChatPopup);
+TanaPanel.overlay({ name: 'chat', z: 300, isOpen: () => chatOpen, close: () => closeChatPopup(), backdrop: _chatPopup, card: document.getElementById('chat-card') });
 _chatInput.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.stopPropagation(); closeChatPopup(); return; }
   if (e.key !== 'Enter') return;
   const text = _chatInput.value.trim().toUpperCase().substring(0, 40);
   if (text && _worldChannel) {
@@ -3228,7 +3348,7 @@ function openLinkPopup(obj) {
   resetPopupExtras();
   popupIcon.textContent  = '↗';
   popupTitle.textContent = String(obj.label || 'LINK').toUpperCase();
-  popupBody.textContent  = 'Tap below to open the link.';
+  popupBody.textContent  = '';
   emailWrap.style.display = 'none';
   popupLink.setAttribute('href', obj.url);
   popupLink.style.display = 'flex';
@@ -3251,8 +3371,7 @@ function openPlaqueInfo() {
   popupIcon.textContent  = '★';
   popupTitle.textContent = 'GOLD RECORD';
   popupBody.innerHTML    = `
-    <span style="color:#f9c74f">RIAA-CERTIFIED</span><br><br>
-    A gold record. The real deal.
+    <span style="color:#f9c74f">RIAA-CERTIFIED</span>
   `;
   emailWrap.style.display = 'none';
   popupOverlay.classList.add('active');
@@ -3269,6 +3388,16 @@ function openPlaqueInfo() {
 // ─────────────────────────────────────────────────────────
 // The ONE shared client from assets/auth.js. If that script is missing, initMultiplayer() hands one over.
 let _sharedSb = (window.TanaAuth && window.TanaAuth.client) || null;
+// Cap a Supabase request so a slow / blocked server fails quietly instead of hanging the UI.
+function sbTimeout(p, ms) {
+  return Promise.race([Promise.resolve(p), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms || 8000))]);
+}
+// A signed-in write refused because the session is no longer valid (expired / signed out elsewhere).
+function authRefused(err) {
+  const t = String((err && (err.message || err.details || err.hint)) || '').toLowerCase();
+  const c = String((err && err.code) || '');
+  return c === '42501' || c === 'PGRST301' || c === 'PGRST303' || t.includes('jwt') || t.includes('row-level security');
+}
 const DEVICE_ID_KEY = 'device_id';
 let _memDeviceId = null;   // used only if localStorage is unavailable (private mode etc.)
 
@@ -3299,7 +3428,12 @@ function trackTicketClick(link, source) {
     if (uid) row.user_id = uid;   // signed in → tagged with the account (guests: no user_id, as before)
     _sharedSb.from('link_clicks')
       .insert(row)
-      .then(() => {}, () => {});
+      .then(({ error }) => {
+        if (error && row.user_id && authRefused(error)) {   // session gone → count it as a guest click
+          delete row.user_id;
+          _sharedSb.from('link_clicks').insert(row).then(() => {}, () => {});
+        }
+      }, () => {});
   } catch (_) {}
 }
 
@@ -3466,12 +3600,12 @@ async function fanLoad() {
   fanGridMsg('LOADING...');
   try {
     if (!_sharedSb) throw new Error('no supabase client');
-    const { data, count, error } = await _sharedSb
+    const { data, count, error } = await sbTimeout(_sharedSb
       .from('fan_messages')
       .select('id, name, message, created_at, user_id', { count: 'exact' })
       .eq('hidden', false)
       .order('created_at', { ascending: false })
-      .limit(FAN_LIMIT);
+      .limit(FAN_LIMIT));
     if (error) throw error;
     if (my !== fanToken) return;   // reopened since — a newer load owns the grid
     fanSetCount(count != null ? count : (data || []).length);
@@ -3494,6 +3628,7 @@ async function fanPost() {
   if (!_sharedSb) { fanShowError('WALL OFFLINE. TRY AGAIN LATER.'); return; }
   // Signed in → the note is pinned under the account: its profile name + user_id. Guests: as before.
   const uid = myUid();
+  let noteUid = uid;
   const prof = uid && window.TanaAuth.profile;
   const name = (String((prof && !prof._fallback && prof.display_name) || playerName || '').trim() || 'ANON').slice(0, 16);
   fanBusy = true;
@@ -3503,7 +3638,12 @@ async function fanPost() {
   try {
     const row = { name, message: msg, device_id: getDeviceId() };
     if (uid) row.user_id = uid;
-    const { error } = await _sharedSb.from('fan_messages').insert(row);
+    let { error } = await sbTimeout(_sharedSb.from('fan_messages').insert(row));
+    if (error && uid && authRefused(error)) {   // session gone mid-game → pin it as a guest note
+      delete row.user_id;
+      noteUid = null;
+      ({ error } = await sbTimeout(_sharedSb.from('fan_messages').insert(row)));
+    }
     if (error) throw error;
     fanStartCooldown();
     TanaAudio.play('ui_click');
@@ -3511,7 +3651,7 @@ async function fanPost() {
     fanUpdateCounter();
     // Newest note goes first in the grid = top right.
     if (!fanShown) fanGrid.textContent = '';
-    const note = fanNoteEl({ name, message: msg, user_id: uid }, fanTotal || 0);   // keeps the colour rotation going
+    const note = fanNoteEl({ name, message: msg, user_id: noteUid }, fanTotal || 0);   // keeps the colour rotation going
     note.classList.add('fresh');
     fanGrid.prepend(note);
     fanShown++;
@@ -3576,24 +3716,56 @@ function wardrobePlaceholders(type, n) {
 
 // id, name, type: 'skin' | 'fit' | 'accessory', sheet (sprite sheet path), price (null = not for sale yet), locked.
 // skinIndex links a skin to the entry screen's skin picker / playerSkin (multiplayer sends that index).
+// Skins come from TANA_SKINS (assets/skins.js); access: 'free' | 'account' | 'locked'.
 const WARDROBE_CATALOG = [
-  { id: 'skin_0', name: 'SKIN 1', type: 'skin', sheet: 'assets/spritetestf2.png', price: null, locked: false, skinIndex: 0 },
-  { id: 'skin_1', name: 'SKIN 2', type: 'skin', sheet: 'assets/girlsprite.png',   price: null, locked: false, skinIndex: 1 },
-  { id: 'skin_2', name: 'SKIN 3', type: 'skin', sheet: 'assets/mascotsprite.png', price: null, locked: false, skinIndex: 2 },
-  ...wardrobePlaceholders('skin', 5),
+  ...SKINS.map(sk => ({ id: sk.id, name: sk.name, type: 'skin', sheet: sk.sheet, price: null,
+                        locked: sk.access === 'locked', access: sk.access, skinIndex: sk.index })),
+  ...wardrobePlaceholders('skin', Math.max(0, 8 - SKINS.length)),
   ...wardrobePlaceholders('fit', 8),
   ...wardrobePlaceholders('accessory', 8),
 ];
 
+// Put a skin on right now: this player, this device, everyone in the room, the open wardrobe. No reload.
+function wearSkinNow(index) {
+  playerSkin = safeSkin(index);
+  try { localStorage.setItem('tana-player-skin', String(playerSkin)); } catch (_) {}
+  announceSelf();
+  if (popupOpen && popupBox.classList.contains('wardrobe')) renderWardrobe();
+}
+
 // The data layer. Swap these bodies for Supabase-backed (async is fine) versions later.
 const wardrobeStore = {
   getCatalog()    { return WARDROBE_CATALOG; },
-  getOwnedItems() { return WARDROBE_CATALOG.filter(it => it.type === 'skin' && !it.locked && it.skinIndex != null); },
+  // What this player can wear right now: free skins, plus account skins once signed in.
+  getOwnedItems() {
+    const signedIn = wardrobeStore.isSignedIn();
+    return WARDROBE_CATALOG.filter(it => it.type === 'skin' && it.skinIndex != null && skinWearable(it.skinIndex, signedIn));
+  },
   getEquipped() {
     const skin = WARDROBE_CATALOG.find(it => it.type === 'skin' && it.skinIndex === playerSkin);
     return { skin: skin ? skin.id : null, fit: null, accessory: null };
   },
-  equip(itemId)   { wardrobeToast('CHANGE SKINS FROM THE ENTRY SCREEN FOR NOW'); return false; },
+  // guest + free → wear now · guest + account → SIGN IN TO WEAR THIS · signed in + free/account → wear
+  // now and save to the profile · locked → COMING SOON. Returns true if the skin changed.
+  equip(itemId) {
+    const it = WARDROBE_CATALOG.find(x => x.id === itemId);
+    if (!it || it.type !== 'skin' || it.skinIndex == null || it.access === 'locked') { wardrobeToast('COMING SOON'); return false; }
+    const signedIn = wardrobeStore.isSignedIn();
+    if (!skinWearable(it.skinIndex, signedIn)) {
+      wardrobeToast('SIGN IN TO WEAR THIS', { label: 'SIGN IN', run: () => { closePopup(); openAuthPanel('signin'); } });
+      return false;
+    }
+    if (it.skinIndex === playerSkin) return false;
+    wearSkinNow(it.skinIndex);
+    if (signedIn) {
+      try {
+        Promise.resolve(window.TanaAuth.saveSkin(it.skinIndex))
+          .then(r => { if (r && !r.ok) console.warn('[TANA.EXE] skin not saved to the account:', r.error); })
+          .catch(() => {});
+      } catch (_) {}
+    }
+    return true;
+  },
   isSignedIn()    { try { return !!(window.TanaAuth && window.TanaAuth.isSignedIn()); } catch (_) { return false; } },
 };
 
@@ -3614,11 +3786,21 @@ const wdToast = document.createElement('div');
 wdToast.id = 'wd-toast';
 popupBox.appendChild(wdToast);
 
-function wardrobeToast(text) {
+// action: optional { label, run } — adds a button to the toast (e.g. SIGN IN).
+function wardrobeToast(text, action) {
   wdToast.textContent = text;
+  wdToast.classList.toggle('act', !!action);
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'wd-toast-btn';
+    b.textContent = action.label;
+    b.addEventListener('click', () => { TanaAudio.play('ui_click'); action.run(); });
+    wdToast.appendChild(b);
+  }
   wdToast.classList.add('show');
   clearTimeout(wdToastTimer);
-  wdToastTimer = setTimeout(() => wdToast.classList.remove('show'), 1800);
+  wdToastTimer = setTimeout(() => wdToast.classList.remove('show', 'act'), action ? 3500 : 1800);
 }
 
 function wdSheet(path) {
@@ -3645,11 +3827,12 @@ function wdFrameCanvas(img, silhouette) {
   return c;
 }
 
-function wdSlot(item, owned, equipped, silhouetteImg) {
+// state: 'wear' (can put it on) | 'signin' (account-only skin, signed out) | 'locked' (??? / coming soon)
+function wdSlot(item, state, equipped, silhouetteImg) {
   const b = document.createElement('button');
   b.type = 'button';
-  b.className = 'wd-slot' + (owned ? '' : ' locked') + (equipped ? ' equipped' : '');
-  if (owned) {
+  b.className = 'wd-slot' + (state === 'locked' ? ' locked' : '') + (state === 'signin' ? ' acct' : '') + (equipped ? ' equipped' : '');
+  if (state !== 'locked') {
     b.appendChild(wdFrameCanvas(wdSheet(item.sheet), false));
     const name = document.createElement('span');
     name.textContent = item.name;
@@ -3660,6 +3843,26 @@ function wdSlot(item, owned, equipped, silhouetteImg) {
       badge.textContent = 'EQUIPPED';
       b.appendChild(badge);
     }
+    if (state === 'signin') {
+      const tag = document.createElement('span');
+      tag.className = 'wd-acct';
+      tag.innerHTML = LOCK_SVG;
+      tag.appendChild(document.createTextNode('SIGN IN'));
+      b.appendChild(tag);
+    }
+    b.addEventListener('click', () => { TanaAudio.play('ui_click'); wardrobeStore.equip(item.id); });
+  } else if (item.type === 'skin' && item.skinIndex != null) {
+    // A real skin marked 'locked' (coming soon): its own silhouette.
+    const art = document.createElement('div');
+    art.className = 'wd-locked-art';
+    art.appendChild(wdFrameCanvas(wdSheet(item.sheet), true));
+    const lock = document.createElement('span');
+    lock.className = 'wd-lock';
+    lock.innerHTML = LOCK_SVG;
+    art.appendChild(lock);
+    const name = document.createElement('span');
+    name.textContent = '???';
+    b.append(art, name);
     b.addEventListener('click', () => { TanaAudio.play('ui_click'); wardrobeStore.equip(item.id); });
   } else {
     const art = document.createElement('div');
@@ -3707,12 +3910,15 @@ async function renderWardrobe() {
     ]);
     if (!isCurrent()) return;
     const ownedIds = new Set((owned || []).map(it => it.id));
+    const stateOf = it => ownedIds.has(it.id) ? 'wear'
+      : (it.type === 'skin' && it.access === 'account' && !signedIn) ? 'signin' : 'locked';
+    const RANK = { wear: 0, signin: 1, locked: 2 };
     const items = (catalog || []).filter(it => it.type === wdTab);
-    items.sort((a, b) => ownedIds.has(b.id) - ownedIds.has(a.id));   // owned first
+    items.sort((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)]);   // wearable first, then SIGN IN ones
     const firstOwnedSkin = (owned || []).find(it => it.type === 'skin' && it.sheet);
     const silhouetteImg = firstOwnedSkin ? wdSheet(firstOwnedSkin.sheet) : null;
     for (const it of items) {
-      grid.appendChild(wdSlot(it, ownedIds.has(it.id), !!equipped && equipped[it.type] === it.id, silhouetteImg));
+      grid.appendChild(wdSlot(it, stateOf(it), !!equipped && equipped[it.type] === it.id, silhouetteImg));
     }
     const banner = document.createElement('div');
     banner.className = 'wd-banner';
@@ -3722,13 +3928,13 @@ async function renderWardrobe() {
     btn.className = 'wd-signin';
     if (!signedIn) {
       // SIGN IN closes the wardrobe and brings the entry panel back over the game on its SIGN IN tab.
-      txt.textContent = 'SIGN IN TO SAVE YOUR FITS · MORE FITS COMING SOON';
+      txt.textContent = 'SIGN IN FOR MORE SKINS';
       btn.classList.add('live');
       btn.textContent = 'SIGN IN';
       btn.addEventListener('click', () => { closePopup(); openAuthPanel('signin'); });
     } else {
       const p = window.TanaAuth && window.TanaAuth.profile;
-      txt.textContent = 'MORE FITS COMING SOON';
+      txt.textContent = '';
       btn.classList.add('me');
       btn.setAttribute('aria-disabled', 'true');
       btn.textContent = 'SIGNED IN AS ' + ((p && p.display_name) || playerName);
@@ -3957,6 +4163,9 @@ function pickDlgChoice() {
   if (typeof choice.pick === 'function') choice.pick(dlgApi);
 }
 
+// ESC (closeTopOverlay) closes it like any other overlay; it's the lowest one.
+TanaPanel.overlay({ name: 'npc', z: 25, isOpen: () => npcDlg.open, close: () => closeNpcDialogue() });
+
 // Called from update() every frame while open (movement is frozen): walking away closes it —
 // pushing the joystick, or the dialogue's anchor() saying the player is out of range.
 function watchNpcDialogue() {
@@ -3970,7 +4179,6 @@ window.addEventListener('keydown', e => {
   const t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
   const k = e.key;
-  if (k === 'Escape') { closeNpcDialogue(); return; }
   if (k === 'Enter') { e.preventDefault(); if (!e.repeat) advanceNpcDialogue(); return; }
   if (!dlgCanPick()) return;
   if (k === 'ArrowUp'   || k === 'w' || k === 'W') { e.preventDefault(); setDlgSel(npcDlg.sel - 1); }
@@ -4327,6 +4535,35 @@ function drawTag(x, y, name, verified, guestStyle) {
 function myUid() {
   try { const A = window.TanaAuth; return A && A.isSignedIn() && A.user ? A.user.id : null; } catch (_) { return null; }
 }
+// Tell the room who we are right now (name, skin, uid) — the same player_join every (re)connect sends.
+// Used after a skin change or an account change, so others see it without waiting for the 5 s snapshot.
+function announceSelf() {
+  try {
+    if (!_worldChannel) return;
+    _worldChannel.send({
+      type: 'broadcast', event: 'player_join',
+      payload: { id: playerId, name: playerName, skin: playerSkin, uid: myUid(), x: player.x, y: player.y, facing: player.facing, animFrame: player.animFrame },
+    });
+  } catch (_) {}
+}
+// Account changes mid-game (this tab, another tab, an expired session).
+//  • signed out → keep playing under the same name as a guest: no uid, so the gold name drops for
+//    everyone; an account-only skin comes off. A reload then shows the entry panel.
+//  • signed in / profile → the entry block adopts the account's name + skin; tell the room.
+// Deferred so the entry block's own listener has run first.
+try {
+  if (window.TanaAuth) window.TanaAuth.onChange(ev => {
+    if (ev !== 'signed_in' && ev !== 'signed_out' && ev !== 'profile') return;
+    setTimeout(() => {
+      if (ev === 'signed_out' && !skinWearable(playerSkin, false)) {
+        playerSkin = 0;
+        try { localStorage.setItem('tana-player-skin', '0'); } catch (_) {}
+      }
+      announceSelf();
+      if (popupOpen && popupBox.classList.contains('wardrobe')) renderWardrobe();
+    }, 0);
+  });
+} catch (_) {}
 // Local player: signed in, the profile row was actually read, and we're playing under its name.
 function localVerified() {
   try {
@@ -4422,7 +4659,7 @@ function drawRemotePlayer(rp) {
   ctx.ellipse(sx + PW / 2, sy + PH - 6, PW / 3.2, 4, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const _rsImg = skinImgs[rp.skin ?? 0];
+  const _rsImg = skinImgs[safeSkin(rp.skin)];
   if (_rsImg.complete && _rsImg.naturalWidth > 0) {
     const dir  = (rp.facing && DIR_ROW[rp.facing] !== undefined) ? rp.facing : 'down';
     const col  = rp.animFrame ? 1 : (rp._idleFrame ? 2 : 0);
@@ -5324,6 +5561,31 @@ let _entryPanel = null;   // set by the entry-screen block below
 function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
 
 (function() {
+  // The skin row, from TANA_SKINS: every skin that isn't 'locked'. 'account' skins carry a lock while
+  // signed out; picking one then says SIGN IN TO WEAR THIS (tap → SIGN IN tab).
+  (function buildSkinRow() {
+    const row = document.querySelector('.name-skin-row');
+    row.textContent = '';
+    SKINS.filter(sk => sk.access !== 'locked').forEach(sk => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'skin-btn' + (sk.index === playerSkin ? ' active' : '');
+      b.dataset.skin = String(sk.index);
+      if (sk.access === 'account') b.dataset.access = 'account';
+      const img = document.createElement('img');
+      img.className = 'skin-thumb';
+      img.src = sk.thumb;
+      img.alt = sk.name;
+      b.appendChild(img);
+      if (sk.access === 'account') {
+        const l = document.createElement('span');
+        l.className = 'skin-lock';
+        l.innerHTML = LOCK_SVG;
+        b.appendChild(l);
+      }
+      row.appendChild(b);
+    });
+  })();
   const screen     = document.getElementById('entry-screen');
   const inp        = document.getElementById('mp-name-input');   // GUEST name
   const skinBtns   = document.querySelectorAll('.skin-btn');
@@ -5366,20 +5628,31 @@ function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
 
   const cleanName = v => String(v || '').trim().replace(/[^a-zA-Z0-9_ ]/g, '').substring(0, 12).toUpperCase();
 
+  const signedInNow = () => { const A = Auth(); return !!(A && A.isSignedIn()); };
   skinBtns.forEach(btn => {
     btn.addEventListener('click', () => {
+      const i = parseInt(btn.dataset.skin, 10);
+      TanaAudio.play('ui_click');
+      if (!skinWearable(i, signedInNow())) {   // account-only skin, signed out
+        say('SIGN IN TO WEAR THIS', false, () => { TanaAudio.play('ui_click'); setView('signin'); rememberTab('signin'); focusFirst(); });
+        return;
+      }
       skinBtns.forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      playerSkin = parseInt(btn.dataset.skin, 10);
-      TanaAudio.play('ui_click');
-    });
-    // Signed in: the skin row edits the account's skin.
-    btn.addEventListener('click', () => {
+      playerSkin = i;
+      // Signed in: the skin row edits the account's skin.
       const A = Auth();
       if (view === 'signedin' && A && A.isSignedIn()) A.saveSkin(playerSkin);
     });
   });
-  const paintSkins = () => skinBtns.forEach(b => b.classList.toggle('active', parseInt(b.dataset.skin, 10) === playerSkin));
+  const paintSkins = () => {
+    const signedIn = signedInNow();
+    if (!skinWearable(playerSkin, signedIn)) playerSkin = 0;   // e.g. just signed out wearing an account skin
+    skinBtns.forEach(b => {
+      b.classList.toggle('active', parseInt(b.dataset.skin, 10) === playerSkin);
+      b.classList.toggle('need-acct', b.dataset.access === 'account' && !signedIn);
+    });
+  };
 
   // NAME fields: same [A-Z0-9_ ] filter as always, live (shown uppercase by CSS).
   [inp, fSignup.elements.display_name].forEach(el => el.addEventListener('input', () => {
@@ -5447,7 +5720,7 @@ function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
     const who = document.getElementById('entry-who');
     who.textContent = '';
     who.appendChild(verifiedNameEl(p ? p.display_name : ''));
-    if (p && p.skin >= 0 && p.skin < skinImgs.length) { playerSkin = p.skin; paintSkins(); }
+    if (p && skinOf(p.skin)) { playerSkin = p.skin; paintSkins(); }
   }
 
   // ── RESEND cooldown (60 s, shown as a countdown on every RESEND button) ──
@@ -5513,6 +5786,7 @@ function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
   function confirm() {
     const raw = cleanName(inp.value);
     playerName = raw || 'ANON';
+    if (!skinWearable(playerSkin, false)) playerSkin = 0;
     launch();
   }
   // Signed in: the account's name + skin become the player's.
@@ -5521,7 +5795,7 @@ function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
     const p = A && A.profile;
     if (!p || !p.display_name) return false;
     playerName = p.display_name;
-    if (p.skin >= 0 && p.skin < skinImgs.length) playerSkin = p.skin;
+    if (skinOf(p.skin)) playerSkin = p.skin;
     return true;
   }
 
@@ -5547,7 +5821,10 @@ function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
     TanaAudio.play('ui_close');
   }
   closeBtn.addEventListener('click', closeOverlay);
-  window.addEventListener('keydown', e => { if (e.key === 'Escape' && overlay) closeOverlay(); });
+  // Over the game only: ESC / backdrop close it. Before entering there's nothing to go back to.
+  TanaPanel.scroller(document.getElementById('entry-card'), document.getElementById('entry-body'));
+  TanaPanel.overlay({ name: 'entry', z: 200, isOpen: () => overlay && screen.isConnected, close: () => closeOverlay(),
+                      backdrop: screen, card: document.getElementById('entry-card'), backdropOk: () => !busy });
 
   // ── tabs ──
   tabBtns.forEach(b => b.addEventListener('click', () => {
@@ -5638,6 +5915,7 @@ function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
     try { localStorage.setItem('tana-pending-name', pending.name); } catch (_) {}
     if (entered) { closeOverlay(); return; }
     playerName = pending.name || 'ANON';
+    if (!skinWearable(playerSkin, false)) playerSkin = 0;
     launch();
   });
   views.check.querySelector('[data-act="different"]').addEventListener('click', () => {
@@ -5753,19 +6031,22 @@ function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
   //    inside initMultiplayer(). Anything missing → normal entry screen.
   //    The flag is consumed either way, so a plain reload shows the entry screen.
   //    Signed in: the account's name + skin replace the stored ones once the session check is done. ──
-  let retName = null, retSkin = NaN, retFlag = null;
+  let retName = null, retSkin = NaN, retFlag = null, openAuthFlag = null;
   try {
     retFlag = sessionStorage.getItem('tana-return');
     if (retFlag !== null) sessionStorage.removeItem('tana-return');
+    // Zombie Street's game-over SIGN IN sets this: land with the auth panel open on SIGN IN.
+    openAuthFlag = sessionStorage.getItem('tana-open-auth');
+    if (openAuthFlag !== null) sessionStorage.removeItem('tana-open-auth');
     retName = localStorage.getItem('tana-player-name');
     retSkin = parseInt(localStorage.getItem('tana-player-skin'), 10);
   } catch (_) {}
   retName = String(retName || '').trim().replace(/[^a-zA-Z0-9_ ]/g, '').substring(0, 12).toUpperCase();
   const A0 = Auth();
   if (A0) { try { A0.onChange(onAuth); } catch (_) {} }
-  if (retFlag === '1' && retName && retSkin >= 0 && retSkin < skinImgs.length) {
+  if (retFlag === '1' && retName) {
     playerName  = retName;
-    playerSkin  = retSkin;
+    playerSkin  = safeSkin(retSkin);   // unknown / missing → skin 0
     nameScreenOpen = false;
     returningFromStreet = true;   // bgImg.onload → spawnAtStreetExit()
     entered = true;
@@ -5773,7 +6054,11 @@ function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
     // Deferred to a microtask: initMultiplayer's surroundings (the game loop's
     // `let`s further down this script) must have initialised first.
     Promise.resolve().then(initMultiplayer);
-    if (A0 && A0.ready) A0.ready.then(() => { if (A0.isSignedIn() && adoptProfile()) persistIdentity(); }).catch(() => {});
+    if (A0 && A0.ready) A0.ready.then(() => {
+      if (A0.isSignedIn() && adoptProfile()) { persistIdentity(); announceSelf(); }
+      else if (!A0.isSignedIn() && !skinWearable(playerSkin, false)) { playerSkin = 0; persistIdentity(); announceSelf(); }
+    }).catch(() => {});
+    if (openAuthFlag === 'signin') setTimeout(() => openOverlay(A0 && A0.isSignedIn() ? 'signedin' : 'signin'), 0);
     return;
   }
 
@@ -5781,7 +6066,7 @@ function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
   if (A0 && A0.inRecovery) setView('newpw');
   else if (A0 && A0.isSignedIn()) setView('signedin');
   else if (A0 && A0.hasStoredSession()) setView('loading');
-  else setView(savedTab());
+  else setView(openAuthFlag === 'signin' ? 'signin' : savedTab());
   if (A0 && A0.linkError && view !== 'newpw') say(ERR[A0.linkError] || ERR.LINK_FAILED);
   focusFirst();
 
@@ -6064,6 +6349,20 @@ function initMultiplayer() {
     _bouncerJoin.addEventListener('click', () => {
       if (!_bouncerJoin.disabled) joinWorld();
     });
+    // ✕ / ESC / backdrop: hide the queue screen and look around offline. Nothing changes on the
+    // channels; the 3 s tick below brings it back as soon as there's room, so JOIN is one tap away.
+    let _bouncerHidden = false;
+    const hideBouncer = () => {
+      if (!_bouncerOpen) return;
+      _bouncerOpen = false;
+      _bouncerHidden = true;
+      _bouncerOverlay.style.display = 'none';
+      TanaAudio.play('ui_close');
+    };
+    document.getElementById('bouncer-close').addEventListener('click', hideBouncer);
+    TanaPanel.scroller(document.getElementById('bouncer-card'), document.getElementById('bouncer-body'));
+    TanaPanel.overlay({ name: 'bouncer', z: 250, isOpen: () => _bouncerOpen, close: hideBouncer,
+                        backdrop: _bouncerOverlay, card: document.getElementById('bouncer-card') });
     _bouncerVip.addEventListener('keydown', e => {
       if (e.key !== 'Enter') return;
       if (_bouncerVip.value === FORCE_PASS) { _isVip = true; joinWorld(); }
@@ -6100,6 +6399,12 @@ function initMultiplayer() {
           const now = Date.now();
           for (const [id, ts] of presenceMap) {
             if (now - ts > 8000) presenceMap.delete(id);
+          }
+          if (_bouncerHidden && !_worldChannel && presenceMap.size < ROOM_CAP) {   // room for us now
+            _bouncerHidden = false;
+            _bouncerOpen = true;
+            _bouncerOverlay.style.display = 'flex';
+            TanaAudio.play('ui_open');
           }
           _syncBouncer();
         }, 3000);

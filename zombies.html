@@ -16,6 +16,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script src="assets/auth.js"></script>   <!-- the ONE Supabase client + accounts (TanaAuth); before leaderboard.js -->
   <script src="assets/nametag.js"></script>   <!-- drawNameTag() + .name-verified (overhead name, leaderboard) -->
+  <script src="assets/skins.js"></script>     <!-- TANA_SKINS: the one list of player skins -->
   <script src="assets/audio.js"></script>
   <script src="assets/leaderboard.js"></script>
   <script src="assets/install.js"></script>
@@ -399,6 +400,15 @@
     #go-claim-skip { border-color: #4a4a5a !important; color: #6a6a80 !important; background: transparent !important; }
     #go-claim-ok { font-size: 9px; color: #4ecca3; padding: 6px 0; }
     #go-claim-fine { font-size: 6px; color: #6a6a80; line-height: 1.8; margin-top: 8px; }
+    #go-claim-signin {
+      display: block; margin: 4px auto 0; min-height: 32px; padding: 0 10px; cursor: pointer;
+      background: none; border: none; color: #4ecca3;
+      font-family: 'Press Start 2P', monospace; font-size: 7px; letter-spacing: 1px;
+      text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px;
+    }
+    #go-claim-signin:hover { color: #7fffd0; }
+    #go-claim.account #go-claim-title, #go-claim.account #go-claim-form,
+    #go-claim.account #go-claim-fine, #go-claim.account #go-claim-signin { display: none; }
 
     #go-board { margin: 16px 0; border-top: 1px solid #2a1420; padding-top: 12px; }
     #go-board-title { font-size: 9px; color: #e94560; margin-bottom: 8px; letter-spacing: 1px; text-align: left; }
@@ -541,6 +551,7 @@
       </div>
       <div id="go-claim-ok" style="display:none">LINKED ✓</div>
       <div id="go-claim-fine">Winners are verified before prizes are awarded.</div>
+      <button id="go-claim-signin" type="button">SIGN IN</button>
     </div>
 
     <div id="go-board">
@@ -1042,7 +1053,15 @@ canvas.height = VIEW_H;
 // ─────────────────────────────────────────────────────────
 //  IDENTITY — read the name/skin persisted by room 1
 // ─────────────────────────────────────────────────────────
-const SKIN_COUNT = 3;
+// Player skins: assets/skins.js (TANA_SKINS) is the one list (the OG skin alone if it didn't load).
+const SKINS = (window.TANA_SKINS && window.TANA_SKINS.length) ? window.TANA_SKINS
+  : [{ index: 0, id: 'skin_0', name: 'OG', sheet: 'assets/spritetestf2.png', thumb: 'assets/spritetestf2PRV.png', access: 'free' }];
+const skinOf = i => SKINS.find(sk => sk.index === Number(i));
+// 'free' → anyone; 'account' → signed in only; 'locked' → nobody yet. Unknown index → not wearable.
+function skinWearable(i, signedIn) {
+  const sk = skinOf(i);
+  return !!sk && sk.access !== 'locked' && (sk.access === 'free' || (sk.access === 'account' && !!signedIn));
+}
 let playerName    = 'ANON';
 let hasStoredName = false; // did room 1 actually give us a name, vs. defaulting to ANON
 let playerSkin    = 0;
@@ -1050,7 +1069,7 @@ try {
   const storedName = localStorage.getItem('tana-player-name');
   if (storedName) { playerName = storedName; hasStoredName = true; }
   const storedSkin = parseInt(localStorage.getItem('tana-player-skin'), 10);
-  if (!isNaN(storedSkin) && storedSkin >= 0 && storedSkin < SKIN_COUNT) playerSkin = storedSkin;
+  if (skinOf(storedSkin)) playerSkin = storedSkin;   // unknown / out of range → stays 0
 } catch (_) {}
 // Signed in → the account's profile name + skin win over localStorage (once the session check is
 // done, ≤ 4 s; the run never waits for it). Guests / offline: the localStorage values above.
@@ -1066,13 +1085,27 @@ function adoptProfileIdentity() {
     if (!A || !A.isSignedIn() || !p || !p.display_name) return;
     playerName = p.display_name;
     hasStoredName = true;
-    if (p.skin >= 0 && p.skin < SKIN_COUNT) playerSkin = p.skin;
+    if (skinOf(p.skin)) playerSkin = p.skin;
+  } catch (_) {}
+}
+// Guests (incl. signed out mid-run, here or in another tab) can't wear an account-only skin:
+// same name, skin 0, verified name gone (profileVerified() checks the session).
+function dropAccountSkin() {
+  try {
+    const A = window.TanaAuth;
+    if ((!A || !A.isSignedIn()) && !skinWearable(playerSkin, false)) {
+      playerSkin = 0;
+      try { localStorage.setItem('tana-player-skin', '0'); } catch (_) {}
+    }
   } catch (_) {}
 }
 try {
   if (window.TanaAuth) {
-    window.TanaAuth.ready.then(adoptProfileIdentity).catch(() => {});
-    window.TanaAuth.onChange(ev => { if (ev === 'signed_in' || ev === 'profile') adoptProfileIdentity(); });
+    window.TanaAuth.ready.then(() => { adoptProfileIdentity(); dropAccountSkin(); }).catch(() => {});
+    window.TanaAuth.onChange(ev => {
+      if (ev === 'signed_in' || ev === 'profile') adoptProfileIdentity();
+      if (ev === 'signed_out') dropAccountSkin();
+    });
   }
 } catch (_) {}
 
@@ -1112,11 +1145,8 @@ const brokenHydrantImg = loadImg('assets/brokenhydrant.png');
 
 // Same base (no-weapon) skin sheets as room 1 — the chosen skin index
 // picks which one to draw the player with.
-const skinImgs = [
-  loadImg('assets/spritetestf2.png'),
-  loadImg('assets/girlsprite.png'),
-  loadImg('assets/mascotsprite.png'),
-];
+const skinImgs = [];
+SKINS.forEach(sk => { skinImgs[sk.index] = loadImg(sk.sheet); });
 
 // Zombie sheets — tier A exists today; B/C are loaded the same way but may
 // 404 (art not built yet). A failed/incomplete Image still reports
@@ -4388,6 +4418,7 @@ const goClaimError   = document.getElementById('go-claim-error');
 const goClaimLink    = document.getElementById('go-claim-link');
 const goClaimSkip    = document.getElementById('go-claim-skip');
 const goClaimOk      = document.getElementById('go-claim-ok');
+const goClaimSignin  = document.getElementById('go-claim-signin');
 const goPlayAgainBtn = document.getElementById('go-playagain-btn');
 const goCribBtn      = document.getElementById('go-crib-btn');
 
@@ -4395,7 +4426,7 @@ let goSubmitted = false;
 let goSession   = 0;   // bumped on every overlay open/close so late async results are dropped
 let goShownAt   = 0;   // performance.now() when the overlay opened (for the score_coins timing)
 let goAckTimer  = 0;
-let goLastRun = null; // { rowId, score, name } of the submitted run, for the contact link
+let goLastRun = null; // { rowId, score, name, account } of the submitted run, for the contact link
 let goLastTab = 'weekly'; // board tab shown after submit, reused when the claim re-renders it
 
 function renderLeaderboard(opts) {
@@ -4414,7 +4445,30 @@ function parseContact(raw) {
   return null;
 }
 
-function showClaimPrompt() {
+// Guest: the LINK form (+ a SIGN IN way in). Signed in, and the run was saved under the account:
+// no form — the Apps Script is told with the session token, then one line SAVED TO YOUR ACCOUNT ✓.
+// No live session token (expired / signed out elsewhere) → the guest form, as for anyone else.
+async function showClaimPrompt() {
+  const session = goSession;
+  const run = goLastRun;
+  const A = window.TanaAuth;
+  if (run && run.account && A && A.isSignedIn() && typeof A.accessToken === 'function') {
+    const token = await A.accessToken();   // ≤ 5 s, null if the session is gone
+    if (session !== goSession) return;
+    if (token) {
+      try { await TanaBoard.linkContact({ rowId: run.rowId, score: run.score, access_token: token }); }
+      catch (e) { console.warn('[ZOMBIE STREET] account claim not sent (the run is still saved to the account):', e); }
+      if (session !== goSession) return;
+      goClaim.classList.add('account');
+      goClaimOk.textContent = 'SAVED TO YOUR ACCOUNT ✓';
+      goClaimOk.style.display = 'block';
+      goClaim.style.display = 'block';
+      renderLeaderboard({ highlightId: run.rowId, tab: goLastTab });
+      return;
+    }
+  }
+  goClaim.classList.remove('account');
+  goClaimOk.textContent = 'LINKED ✓';
   goClaim.style.display = 'block';
   goClaimForm.style.display = '';
   goClaimOk.style.display = 'none';
@@ -4468,7 +4522,7 @@ async function doSubmit(name) {
   }
   if (session !== goSession) return; // player already hit PLAY AGAIN
   goSubmitStatus.textContent = '✓ SUBMITTED';
-  goLastRun = { rowId, score: finalScore, name };
+  goLastRun = { rowId, score: finalScore, name, account: !!(TanaBoard.isAccountRow && TanaBoard.isAccountRow(rowId)) };
 
   const [rankWeek, rankAll] = await Promise.all([
     TanaBoard.fetchRank(finalScore, 'weekly'),
@@ -4508,6 +4562,13 @@ goClaimLink.addEventListener('click', async () => {
 goClaimSkip.addEventListener('click', () => {
   TanaAudio.play('ui_click');
   goClaim.style.display = 'none';
+});
+// Guest claim box: SIGN IN saves nothing extra; back to room 1 with the auth panel open on SIGN IN
+// (index.html reads 'tana-open-auth' on load, after the usual return-from-street flag).
+goClaimSignin.addEventListener('click', () => {
+  TanaAudio.play('ui_click');
+  try { sessionStorage.setItem('tana-open-auth', 'signin'); } catch (_) {}
+  goToCrib();
 });
 
 // Score counts up 0 → final over GO_COUNT_DURATION while score_coins plays,

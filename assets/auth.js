@@ -192,7 +192,13 @@
       client.auth.getSession().then(({ data }) => { if (data && data.session) adopt(data.session, 'signed_in'); }).catch(() => {});
     };
     try {
-      window.addEventListener('storage', e => { if (e.key === STORAGE_KEY && e.newValue) recheck(); });
+      // …and another tab signing OUT (the key removed) signs this tab out too, so nothing here keeps
+      // claiming an account whose session is gone.
+      window.addEventListener('storage', e => {
+        if (e.key !== STORAGE_KEY) return;
+        if (e.newValue) recheck();
+        else if (user) adopt(null, 'storage');
+      });
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recheck(); });
     } catch (_) {}
   } else {
@@ -312,6 +318,22 @@
         if (error) return fail(error, 'saveSkin');
         return { ok: true };
       } catch (e) { return fail(e, 'saveSkin'); }
+    },
+
+    // The live session's access token, for the Apps Script (it verifies the token itself and reads
+    // the email / user id from it). null when signed out, expired and not refreshable, or offline.
+    async accessToken() {
+      if (!client || !user) return null;
+      try {
+        const { data } = await withTimeout(client.auth.getSession(), 5000);   // refreshes an expired token
+        const ses = data && data.session;
+        if (!ses || !ses.access_token || !ses.user || ses.user.id !== user.id) return null;
+        if (ses.expires_at && ses.expires_at * 1000 <= Date.now()) return null;
+        return ses.access_token;
+      } catch (e) {
+        console.warn('[TanaAuth] no access token:', e);
+        return null;
+      }
     },
 
     // true only when the server says so; any error → false (sign-up then fails safely on the unique index).
