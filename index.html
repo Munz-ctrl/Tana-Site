@@ -347,6 +347,49 @@
     .ch-row.nope { animation: chNope 0.3s; }
     @keyframes chNope { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 
+    /* ── WARDROBE panel (#popup-box.wardrobe) — teaser shell, see "WARDROBE" in the script ── */
+    #popup-box.wardrobe { width: min(500px, 94%); }
+    .wd-tabs { display: flex; gap: 6px; margin: -4px 0 12px; }
+    .wd-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px;
+      max-height: min(300px, 40vh); overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px;
+    }
+    .wd-slot {
+      position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
+      padding: 8px 4px; min-height: 128px;
+      background: #0d0d20; border: 1px solid #1a2a20; cursor: pointer;
+      font-family: 'Press Start 2P', monospace; font-size: 6px; color: #b0b8d0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .wd-slot:hover { border-color: #2f5a4a; }
+    .wd-slot canvas { width: 96px; height: 96px; image-rendering: pixelated; image-rendering: crisp-edges; }
+    .wd-slot.equipped { border-color: #4ecca3; box-shadow: 0 0 12px rgba(78,204,163,0.25) inset; }
+    .wd-badge { position: absolute; top: 5px; left: 5px; font-size: 5px; letter-spacing: 1px; background: #4ecca3; color: #07070f; padding: 3px 4px; }
+    .wd-slot.locked { color: #4a5064; }
+    .wd-locked-art { position: relative; width: 96px; height: 96px; display: flex; align-items: center; justify-content: center; }
+    .wd-locked-art canvas { position: absolute; inset: 0; }
+    .wd-locked-art .wd-lock { position: relative; color: #6a7084; }
+    .wd-qq { font-size: 14px; color: #2c3144; }
+    .wd-banner {
+      margin-top: 14px; padding: 10px 12px; border: 1px dashed #3a3f55;
+      display: flex; align-items: center; gap: 12px;
+      font-size: 6px; line-height: 1.9; color: #8a92a8;
+    }
+    .wd-banner span { flex: 1; }
+    .wd-signin {
+      flex: none; display: flex; align-items: center; gap: 6px;
+      min-height: 40px; padding: 0 12px;
+      background: #11111f; border: 1px solid #2a2f40; color: #5a6074;
+      font-family: 'Press Start 2P', monospace; font-size: 7px; cursor: not-allowed;
+    }
+    #wd-toast {
+      position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 2;
+      padding: 8px 12px; background: #07070f; border: 1px solid #f9c74f; color: #f9c74f;
+      font-size: 7px; letter-spacing: 1px; white-space: nowrap;
+      opacity: 0; pointer-events: none; transition: opacity 0.15s;
+    }
+    #wd-toast.show { opacity: 1; }
+
     /* ── CHRIS DIALOGUE BOX — bottom of the screen: text + choices on the left,
           framed portrait + CHRIS name plate on the right. Below popups (30). ── */
     #npc-dialog {
@@ -365,7 +408,7 @@
     }
     #npc-dialog.open { display: flex; animation: popIn 0.12s ease forwards; }
     .dlg-main { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; }
-    #dlg-text { font-size: 11px; line-height: 2; color: #ece6d6; min-height: 4em; }
+    #dlg-text { font-size: 11px; line-height: 2; color: #ece6d6; min-height: 4em; white-space: pre-line; }
     #dlg-text .dlg-name  { color: #4ecca3; }
     #dlg-text .dlg-ghost { visibility: hidden; }   /* untyped rest of the line: keeps wrapping stable while typing */
     #dlg-more {
@@ -421,7 +464,8 @@
       #npc-dialog.choosing #dlg-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
       .dlg-choice { min-height: 44px; font-size: 8px; padding-left: 24px; }
       .dlg-choice.sel::before { left: 6px; font-size: 8px; }
-      .dlg-lock span { display: none; }   /* lock icon only — no room for the word */
+      .dlg-choice.locked { flex-wrap: wrap; row-gap: 3px; padding-top: 4px; padding-bottom: 4px; }
+      .dlg-lock { font-size: 6px; }   /* lock text wraps under the label */
       #dlg-portrait { width: 80px; height: 80px; }   /* 0.5 → even 2px art pixels */
       .dlg-plate { font-size: 7px; padding: 5px 8px; }
     }
@@ -521,8 +565,7 @@
     body.modal-open #touch-ui { display: none !important; }
 
     #tv-btns { display: flex; gap: 10px; align-items: center; justify-content: center; }
-    #tv-switch-btn[hidden] { display: none; }
-    #tv-close-btn, #tv-switch-btn {
+    #tv-close-btn {
       font-family: 'Press Start 2P', monospace;
       font-size: 7px; color: #4ecca3;
       background: rgba(78,204,163,0.06);
@@ -532,7 +575,7 @@
       min-height: 44px;
       transition: background 0.1s;
     }
-    #tv-close-btn:hover, #tv-switch-btn:hover { background: rgba(78,204,163,0.2); }
+    #tv-close-btn:hover { background: rgba(78,204,163,0.2); }
 
     /* Fallback if the YouTube embed refuses to load. */
     #tv-yt-link {
@@ -1348,9 +1391,6 @@ bgImg.onload = () => {
   console.log(`[TANA.EXE] World: ${WORLD_W}×${WORLD_H} | Player: ${PW}×${PH} | Floor: ${FLOOR_TOP}–${FLOOR_BTM}`);
 };
 
-const BOUNCER_LINES = ["TAKE THIS, IT'S CRAZY OUTSIDE", "YOU GON NEED THIS, BE SAFE OUT THERE"];
-const BOUNCER_SAY_COOLDOWN_MS = 30000;
-let _bouncerZoneWas = null, _bouncerLastSay = -1e9;
 
 // Player returning from Zombie Street: stand just above the street-exit decal
 // (bottom middle), facing up into the room. If something blocks that exact
@@ -1543,7 +1583,7 @@ const sceneObjects = [
     x: 30, y: 430, w: 162, h: 146,
     baseY: 576,
     collision: { x: 30, y: 530, w: 162, h: 46 },
-    interactable: false,
+    interactable: true, action: 'wardrobe', label: 'WARDROBE',   // opens the WARDROBE panel
     img: rackAUnpackedImg,
     draw() {}
   },
@@ -1554,7 +1594,7 @@ const sceneObjects = [
     x: 70, y: 600, w: 162, h: 146,
     baseY: 746,
     collision: { x: 70, y: 700, w: 162, h: 46 },
-    interactable: false,
+    interactable: true, action: 'wardrobe', label: 'WARDROBE',   // opens the WARDROBE panel
     img: rackBUnpackedImg,
     draw() {}
   },
@@ -2666,7 +2706,7 @@ iBtn.addEventListener('touchcancel', () => iBtn.classList.remove('pressed'));
 
 function tryInteract() {
   if (roomTransitioning) return;
-  if (chrisDlg.open) { advanceChrisDialog(); return; }   // E / mobile [E]: skip typing, continue, or pick
+  if (npcDlg.open) { advanceNpcDialogue(); return; }     // E / mobile [E]: skip typing, continue, or pick
   if (isChannelsOpen()) { playChannel(); return; }       // E at the CHANNELS list plays the highlighted one
   if (popupOpen) { closePopup(); return; }
   if (tvOpen)    { closeTV();    return; }
@@ -2675,11 +2715,12 @@ function tryInteract() {
   if (obj.action === 'video')         openChannels();   // CHANNELS list first; it calls openTV(videoId)
   if (obj.action === 'email')         openStudioPC();
   if (obj.action === 'fan-wall')      openFanWall();
+  if (obj.action === 'wardrobe')      openWardrobe();
   if (obj.action === 'plaque-info')   openPlaqueInfo();
   if (obj.action === 'tour-dates')    openTourDates();
   if (obj.action === 'scoreboard')    openScoreboard();
   if (obj.action === 'external-link') openExternalLink(obj);
-  if (obj.action === 'room-exit')     startRoomTransition();
+  if (obj.action === 'room-exit')     openSecurityDialog(obj);   // SECURITY dialogue first; LET'S GO → startRoomTransition()
   if (obj.action === 'chris-dialog')  openChrisDialog(obj);
 }
 
@@ -3060,16 +3101,438 @@ function openFanWall() {
 // Exported so other features (e.g. Chris) can open it.
 window.openFanWall = openFanWall;
 
+// ═════════════════════════════════════════════════════════
+//  WARDROBE — the clothing racks (rack_A / rack_B) open this panel
+//
+//  Today it is a teaser shell: nothing can be changed yet. It is built in two layers so a future
+//  accounts system can plug in without touching the UI:
+//    1. DATA — WARDROBE_CATALOG (every item that could exist) + wardrobeStore, the ONLY way the
+//       panel learns what you own, what you're wearing, whether you're signed in, and how to equip:
+//         getCatalog()     → all items
+//         getOwnedItems()  → items this player has      (today: the entry-screen skins)
+//         getEquipped()    → { skin, fit, accessory }    (today: the current skin, nothing else)
+//         equip(itemId)    → put an item on               (today: no-op, shows a toast)
+//         isSignedIn()     → bool                         (today: false)
+//    2. UI — renderWardrobe() reads only through wardrobeStore, and awaits every call, so
+//       Supabase-backed (async) versions can replace these functions with no UI changes.
+// ═════════════════════════════════════════════════════════
+
+// Locked placeholder rows ('???' slots) until real items exist.
+function wardrobePlaceholders(type, n) {
+  return Array.from({ length: n }, (_, i) => ({ id: `${type}_locked_${i + 1}`, name: '???', type, sheet: null, price: null, locked: true }));
+}
+
+// id, name, type: 'skin' | 'fit' | 'accessory', sheet (sprite sheet path), price (null = not for sale yet), locked.
+// skinIndex links a skin to the entry screen's skin picker / playerSkin (multiplayer sends that index).
+const WARDROBE_CATALOG = [
+  { id: 'skin_0', name: 'SKIN 1', type: 'skin', sheet: 'assets/spritetestf2.png', price: null, locked: false, skinIndex: 0 },
+  { id: 'skin_1', name: 'SKIN 2', type: 'skin', sheet: 'assets/girlsprite.png',   price: null, locked: false, skinIndex: 1 },
+  { id: 'skin_2', name: 'SKIN 3', type: 'skin', sheet: 'assets/mascotsprite.png', price: null, locked: false, skinIndex: 2 },
+  ...wardrobePlaceholders('skin', 5),
+  ...wardrobePlaceholders('fit', 8),
+  ...wardrobePlaceholders('accessory', 8),
+];
+
+// The data layer. Swap these bodies for Supabase-backed (async is fine) versions later.
+const wardrobeStore = {
+  getCatalog()    { return WARDROBE_CATALOG; },
+  getOwnedItems() { return WARDROBE_CATALOG.filter(it => it.type === 'skin' && !it.locked && it.skinIndex != null); },
+  getEquipped() {
+    const skin = WARDROBE_CATALOG.find(it => it.type === 'skin' && it.skinIndex === playerSkin);
+    return { skin: skin ? skin.id : null, fit: null, accessory: null };
+  },
+  equip(itemId)   { wardrobeToast('CHANGE SKINS FROM THE ENTRY SCREEN FOR NOW'); return false; },
+  isSignedIn()    { return false; },
+};
+
+// ── UI ──
+const WD_TABS = [
+  { id: 'skin',      label: 'SKINS' },
+  { id: 'fit',       label: 'FITS' },
+  { id: 'accessory', label: 'ACCESSORIES' },
+];
+// Front idle frame (row 0 = down, col 0 = idle) of a player sheet, cropped to the figure.
+const WD_FRAME_CROP = { x: 32, y: 16, s: 192 };   // drawn at 48px → 96px CSS (even 2× pixels)
+let wdTab = 'skin';
+let wdToken = 0;
+let wdToastTimer = null;
+const wdSheetCache = new Map();
+
+const wdToast = document.createElement('div');
+wdToast.id = 'wd-toast';
+popupBox.appendChild(wdToast);
+
+function wardrobeToast(text) {
+  wdToast.textContent = text;
+  wdToast.classList.add('show');
+  clearTimeout(wdToastTimer);
+  wdToastTimer = setTimeout(() => wdToast.classList.remove('show'), 1800);
+}
+
+function wdSheet(path) {
+  if (!path) return null;
+  if (!wdSheetCache.has(path)) wdSheetCache.set(path, loadImg(path));
+  return wdSheetCache.get(path);
+}
+
+// Draw a sheet's front idle frame into a 48×48 canvas; silhouette = filled dark (locked teaser).
+function wdFrameCanvas(img, silhouette) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 48;
+  const paint = () => {
+    const x = c.getContext('2d');
+    x.clearRect(0, 0, 48, 48);
+    x.imageSmoothingEnabled = false;
+    if (!img || !img.complete || !img.naturalWidth) return;
+    const p = WD_FRAME_CROP;
+    x.drawImage(img, p.x, p.y, p.s, p.s, 0, 0, 48, 48);
+    if (silhouette) { x.globalCompositeOperation = 'source-in'; x.fillStyle = '#1c2030'; x.fillRect(0, 0, 48, 48); }
+  };
+  if (img && !(img.complete && img.naturalWidth)) img.addEventListener('load', paint, { once: true });
+  paint();
+  return c;
+}
+
+function wdSlot(item, owned, equipped, silhouetteImg) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'wd-slot' + (owned ? '' : ' locked') + (equipped ? ' equipped' : '');
+  if (owned) {
+    b.appendChild(wdFrameCanvas(wdSheet(item.sheet), false));
+    const name = document.createElement('span');
+    name.textContent = item.name;
+    b.appendChild(name);
+    if (equipped) {
+      const badge = document.createElement('span');
+      badge.className = 'wd-badge';
+      badge.textContent = 'EQUIPPED';
+      b.appendChild(badge);
+    }
+    b.addEventListener('click', () => { TanaAudio.play('ui_click'); wardrobeStore.equip(item.id); });
+  } else {
+    const art = document.createElement('div');
+    art.className = 'wd-locked-art';
+    if (item.type === 'skin' && silhouetteImg) art.appendChild(wdFrameCanvas(silhouetteImg, true));
+    else { const qq = document.createElement('span'); qq.className = 'wd-qq'; qq.textContent = '?'; art.appendChild(qq); }
+    const lock = document.createElement('span');
+    lock.className = 'wd-lock';
+    lock.innerHTML = LOCK_SVG;
+    art.appendChild(lock);
+    const name = document.createElement('span');
+    name.textContent = '???';
+    b.append(art, name);
+    b.addEventListener('click', () => { TanaAudio.play('ui_click'); wardrobeToast('LOCKED · COMING SOON'); });
+  }
+  return b;
+}
+
+async function renderWardrobe() {
+  const my = ++wdToken;
+  const isCurrent = () => my === wdToken && popupOpen && popupBox.classList.contains('wardrobe');
+  popupBody.textContent = '';
+
+  const tabs = document.createElement('div');
+  tabs.className = 'wd-tabs';
+  for (const t of WD_TABS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pc-tab' + (t.id === wdTab ? ' on' : '');
+    b.textContent = t.label;
+    b.addEventListener('click', () => { if (wdTab === t.id) return; TanaAudio.play('ui_click'); wdTab = t.id; renderWardrobe(); });
+    tabs.appendChild(b);
+  }
+  const grid = document.createElement('div');
+  grid.className = 'wd-grid';
+  popupBody.append(tabs, grid);
+
+  try {
+    // Everything through wardrobeStore (awaited, so async versions drop in later).
+    const [catalog, owned, equipped, signedIn] = await Promise.all([
+      Promise.resolve(wardrobeStore.getCatalog()),
+      Promise.resolve(wardrobeStore.getOwnedItems()),
+      Promise.resolve(wardrobeStore.getEquipped()),
+      Promise.resolve(wardrobeStore.isSignedIn()),
+    ]);
+    if (!isCurrent()) return;
+    const ownedIds = new Set((owned || []).map(it => it.id));
+    const items = (catalog || []).filter(it => it.type === wdTab);
+    items.sort((a, b) => ownedIds.has(b.id) - ownedIds.has(a.id));   // owned first
+    const firstOwnedSkin = (owned || []).find(it => it.type === 'skin' && it.sheet);
+    const silhouetteImg = firstOwnedSkin ? wdSheet(firstOwnedSkin.sheet) : null;
+    for (const it of items) {
+      grid.appendChild(wdSlot(it, ownedIds.has(it.id), !!equipped && equipped[it.type] === it.id, silhouetteImg));
+    }
+    if (!signedIn) {
+      const banner = document.createElement('div');
+      banner.className = 'wd-banner';
+      const txt = document.createElement('span');
+      txt.textContent = 'SIGN IN TO SAVE YOUR FITS AND UNLOCK MORE · COMING SOON';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wd-signin';
+      btn.setAttribute('aria-disabled', 'true');
+      btn.innerHTML = LOCK_SVG;
+      btn.appendChild(document.createTextNode('SIGN IN'));
+      btn.addEventListener('click', () => { TanaAudio.play('ui_click'); wardrobeToast('ACCOUNTS COMING SOON'); });
+      banner.append(txt, btn);
+      popupBody.appendChild(banner);
+    }
+  } catch (e) {
+    console.warn('[TANA.EXE] wardrobe failed to load:', e);
+    if (isCurrent()) { grid.textContent = ''; const m = document.createElement('div'); m.className = 'fan-msg'; m.textContent = 'WARDROBE OFFLINE'; grid.appendChild(m); }
+  }
+}
+
+function openWardrobe() {
+  resetPopupExtras();
+  popupBox.classList.add('wardrobe');
+  popupIcon.textContent  = '👕';
+  popupTitle.textContent = 'WARDROBE';
+  emailWrap.style.display = 'none';
+  wdTab = 'skin';
+  popupOverlay.classList.add('active');
+  popupOpen = true;
+  TanaAudio.play('ui_open');
+  renderWardrobe();
+}
+window.openWardrobe = openWardrobe;
+
 // ─────────────────────────────────────────────────────────
-//  CHRIS — DIALOGUE BOX (Stardew-style: typed text, then choices)
+//  NPC DIALOGUE BOX — shared Stardew-style box (Chris, SECURITY). Markup: #npc-dialog.
+//
+//  openNpcDialogue({ portrait, name, lines, choices, ... }):
+//    portrait       { img, crop: { x, y, s } } — square crop of the sprite sheet, drawn pixelated
+//    name           name plate text
+//    lines          the opening text, one entry per line, typed out letter by letter (E skips).
+//                   A line is a string, or [{ text, cls }] segments (cls 'dlg-name' = teal).
+//    choices        [{ label, locked, lockText, pick(dlg) }] — shown under the text
+//    defaultChoice  index highlighted on open (default 0)
+//    quickPick      true = the choices are live while the text types, so E picks straight away
+//    anchor()       optional: false = the player walked away → close
+//    npc            optional: the NPC it belongs to (Chris's marker hides while his box is open)
+//  `dlg` passed to pick(): dlg.say(text) types a reply, then E → back to the choices;
+//  dlg.close(silent) closes (silent = no ui_close sound, for when something opens next).
+//  Keys: Up/Down or W/S move the arrow, E or Enter picks / skips / continues, Esc closes,
+//  tap a choice on mobile. Player movement is frozen while it is open (see update());
+//  pushing the joystick counts as walking away.
+// ─────────────────────────────────────────────────────────
+const DLG_TYPE_MS = 22;        // ms per typed letter (fast)
+
+const npcDlg = {
+  open: false,
+  cfg: null,
+  mode: '',        // 'typing' | 'choices' | 'message'
+  next: '',        // what 'typing' becomes when done: 'choices' | 'message'
+  segs: [],        // [{ text, vis, ghost }]
+  total: 0, shown: 0,
+  timer: null,
+  sel: 0,
+  openedAt: 0,
+  choiceEls: [],
+};
+const dlgEl       = document.getElementById('npc-dialog');
+const dlgText     = document.getElementById('dlg-text');
+const dlgChoices  = document.getElementById('dlg-choices');
+const dlgPortrait = document.getElementById('dlg-portrait');
+const dlgPlate    = dlgEl.querySelector('.dlg-plate');
+
+const LOCK_SVG = '<svg width="10" height="12" viewBox="0 0 5 6" aria-hidden="true"><path fill="currentColor" d="M1 0h3v1H1zM0 1h1v2H0zM4 1h1v2H4zM0 3h5v3H0z"/><path fill="#07070f" d="M2 4h1v1H2z"/></svg>';
+
+// The API handed to choice pick() handlers.
+const dlgApi = {
+  say(text) { dlgType([{ text: String(text) }], 'message'); },
+  close(silent) { closeNpcDialogue(silent); },
+};
+
+// Tapping the text area skips the typing / continues (mobile has no E key besides the [E] button).
+dlgEl.querySelector('.dlg-main').addEventListener('click', () => { if (!dlgCanPick()) advanceNpcDialogue(); });
+
+function dlgCanPick() {
+  return npcDlg.mode === 'choices' || (npcDlg.mode === 'typing' && npcDlg.next === 'choices' && !!(npcDlg.cfg && npcDlg.cfg.quickPick));
+}
+
+function buildDlgChoices(choices) {
+  dlgChoices.textContent = '';
+  npcDlg.choiceEls = choices.map((c, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'dlg-choice' + (c.locked ? ' locked' : '');
+    b.textContent = c.label;
+    if (c.locked) {
+      const lock = document.createElement('span');
+      lock.className = 'dlg-lock';
+      lock.innerHTML = LOCK_SVG;
+      const word = document.createElement('span');
+      word.textContent = c.lockText || 'LOCKED';
+      lock.appendChild(word);
+      b.appendChild(lock);
+    }
+    b.addEventListener('mouseenter', () => { if (dlgCanPick()) setDlgSel(i); });
+    // click = a real tap/click, so a window.open() in pick() stays inside the user gesture (iOS)
+    b.addEventListener('click', e => { e.stopPropagation(); if (dlgCanPick()) { setDlgSel(i); pickDlgChoice(); } });
+    dlgChoices.appendChild(b);
+    return b;
+  });
+}
+
+function setDlgSel(i) {
+  const n = npcDlg.choiceEls.length || 1;
+  npcDlg.sel = (i + n) % n;
+  npcDlg.choiceEls.forEach((b, j) => b.classList.toggle('sel', j === npcDlg.sel));
+}
+
+function drawDlgPortrait(portrait) {
+  const c = dlgPortrait.getContext('2d');
+  c.clearRect(0, 0, dlgPortrait.width, dlgPortrait.height);
+  c.imageSmoothingEnabled = false;
+  const img = portrait && portrait.img, p = portrait && portrait.crop;
+  if (!img || !p || !img.complete || !img.naturalWidth) return;
+  c.drawImage(img, p.x, p.y, p.s, p.s, 0, 0, dlgPortrait.width, dlgPortrait.height);
+}
+
+// The opening lines as one list of segments, a line break between lines.
+function dlgOpeningSegs() {
+  const segs = [];
+  (npcDlg.cfg.lines || []).forEach((line, i) => {
+    if (i > 0) segs.push({ text: '\n' });
+    if (Array.isArray(line)) segs.push(...line);
+    else segs.push({ text: String(line) });
+  });
+  return segs;
+}
+
+// Type out `segs` ([{ text, cls? }]); when done go to `next` ('choices' or 'message').
+function dlgType(segs, next, instant) {
+  clearInterval(npcDlg.timer);
+  npcDlg.timer = null;
+  dlgText.textContent = '';
+  npcDlg.segs = segs.map(s => {
+    const vis = document.createElement('span'), ghost = document.createElement('span');
+    if (s.cls) vis.className = s.cls;
+    ghost.className = 'dlg-ghost' + (s.cls ? ' ' + s.cls : '');
+    dlgText.append(vis, ghost);
+    return { text: s.text, vis, ghost };
+  });
+  npcDlg.total = npcDlg.segs.reduce((n, s) => n + s.text.length, 0);
+  npcDlg.shown = 0;
+  npcDlg.next  = next;
+  npcDlg.mode  = 'typing';
+  dlgEl.classList.remove('more');
+  dlgEl.classList.toggle('choosing', dlgCanPick());   // quickPick: choices are up while it types
+  if (dlgCanPick()) setDlgSel(npcDlg.sel);
+  if (instant) { finishDlgTyping(); return; }
+  renderDlgText();
+  npcDlg.timer = setInterval(() => {
+    npcDlg.shown++;
+    renderDlgText();
+    const ch = dlgCharAt(npcDlg.shown - 1);
+    if (ch && ch !== ' ' && ch !== '\n') TanaAudio.play('score_tick');   // soft blip (its own 60 ms min gap thins it out)
+    if (npcDlg.shown >= npcDlg.total) finishDlgTyping();
+  }, DLG_TYPE_MS);
+}
+
+function dlgCharAt(i) {
+  for (const s of npcDlg.segs) { if (i < s.text.length) return s.text[i]; i -= s.text.length; }
+  return '';
+}
+
+function renderDlgText() {
+  let n = npcDlg.shown;
+  for (const s of npcDlg.segs) {
+    const k = Math.max(0, Math.min(s.text.length, n));
+    s.vis.textContent   = s.text.slice(0, k);
+    s.ghost.textContent = s.text.slice(k);
+    n -= s.text.length;
+  }
+}
+
+function finishDlgTyping() {
+  clearInterval(npcDlg.timer);
+  npcDlg.timer = null;
+  npcDlg.shown = npcDlg.total;
+  renderDlgText();
+  npcDlg.mode = npcDlg.next;
+  if (npcDlg.mode === 'choices') { dlgEl.classList.add('choosing'); setDlgSel(npcDlg.sel); }
+  else { dlgEl.classList.remove('choosing'); dlgEl.classList.add('more'); }   // ▼ — E to continue
+}
+
+function showDlgChoices() { dlgType(dlgOpeningSegs(), 'choices', true); }
+
+function openNpcDialogue(cfg) {
+  if (npcDlg.open || !cfg) return;
+  npcDlg.open = true;
+  npcDlg.cfg = cfg;
+  npcDlg.openedAt = Date.now();
+  dlgPlate.textContent = cfg.name || '';
+  dlgEl.setAttribute('aria-label', cfg.name || 'Dialogue');
+  drawDlgPortrait(cfg.portrait);
+  buildDlgChoices(cfg.choices || []);
+  npcDlg.sel = cfg.defaultChoice || 0;
+  dlgEl.classList.add('open');
+  TanaAudio.play('ui_open');
+  dlgType(dlgOpeningSegs(), 'choices');
+}
+
+function closeNpcDialogue(silent) {
+  if (!npcDlg.open) return;
+  clearInterval(npcDlg.timer);
+  npcDlg.timer = null;
+  npcDlg.open = false;
+  npcDlg.mode = '';
+  npcDlg.cfg = null;
+  dlgEl.classList.remove('open', 'choosing', 'more');
+  if (!silent) TanaAudio.play('ui_close');
+}
+
+// E / Enter / mobile [E] / tap on the text.
+function advanceNpcDialogue() {
+  if (!npcDlg.open || Date.now() - npcDlg.openedAt < 80) return;   // the press that opened it
+  if (dlgCanPick())                { pickDlgChoice(); return; }     // choices (or quickPick while typing)
+  if (npcDlg.mode === 'typing')    { finishDlgTyping(); return; }
+  if (npcDlg.mode === 'message')   { showDlgChoices(); return; }
+}
+
+function pickDlgChoice() {
+  const choice = npcDlg.cfg && npcDlg.cfg.choices[npcDlg.sel];
+  if (!choice) return;
+  TanaAudio.play('ui_click');
+  if (typeof choice.pick === 'function') choice.pick(dlgApi);
+}
+
+// Called from update() every frame while open (movement is frozen): walking away closes it —
+// pushing the joystick, or the dialogue's anchor() saying the player is out of range.
+function watchNpcDialogue() {
+  if (joy.active && Math.hypot(joy.dx, joy.dy) > 0.6) { closeNpcDialogue(); return; }
+  const cfg = npcDlg.cfg;
+  if (cfg && typeof cfg.anchor === 'function' && !cfg.anchor()) closeNpcDialogue();
+}
+
+window.addEventListener('keydown', e => {
+  if (!npcDlg.open || chatOpen) return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+  const k = e.key;
+  if (k === 'Escape') { closeNpcDialogue(); return; }
+  if (k === 'Enter') { e.preventDefault(); if (!e.repeat) advanceNpcDialogue(); return; }
+  if (!dlgCanPick()) return;
+  if (k === 'ArrowUp'   || k === 'w' || k === 'W') { e.preventDefault(); setDlgSel(npcDlg.sel - 1); }
+  if (k === 'ArrowDown' || k === 's' || k === 'S') { e.preventDefault(); setDlgSel(npcDlg.sel + 1); }
+});
+
+// Is the player still within reach of an NPC (for anchor())?
+function nearNpc(npc, slack) {
+  const d = Math.hypot((player.x + PW / 2) - (npc.x + npc.w / 2), (player.y + FEET_OY + FEET_H / 2) - npc.baseY);
+  return d <= INTERACT_RANGE * (slack || 1.25);
+}
+
+// ─────────────────────────────────────────────────────────
+//  CHRIS — dialogue content (box: NPC DIALOGUE BOX above)
 //
 //  [E] near Chris opens it. The greeting types out letter by letter (E skips), then:
 //    BUY TICKETS     → TICKET_URL in a new tab (counted as source 'chris'); TOUR DATES popup if it's ''
 //    UPGRADE SKILLS  → locked: a "soon" line, then back to the choices
 //    TALK            → one random TALK_LINES line, E to continue, back to the choices
 //    LATER           → close
-//  Up/Down or W/S move the arrow, E or Enter picks, tap a choice on mobile. Esc, LATER or walking
-//  away (joystick) closes it. Player movement is frozen while it is open (see update()).
 // ─────────────────────────────────────────────────────────
 const TALK_LINES = [
   'TAP INTO THE CALENDAR BY THE GOLD RECORD FOR SHOW DATES AND LOCATIONS.',
@@ -3086,201 +3549,66 @@ const TALK_LINES = [
   'Bang!',
 ];
 const SKILLS_LOCKED_LINE = 'SOON. KEEP STACKING POINTS.';
-const DLG_TYPE_MS = 22;        // ms per typed letter (fast)
-const DLG_CHOICES = [
-  { id: 'tickets', label: 'BUY TICKETS' },
-  { id: 'skills',  label: 'UPGRADE SKILLS', locked: true },
-  { id: 'talk',    label: 'TALK' },
-  { id: 'later',   label: 'LATER' },
-];
 // Front idle frame of chrissprite.webp is (0,0)–(256,256); this square is his head and shoulders.
-const DLG_PORTRAIT_CROP = { x: 48, y: 4, s: 160 };
+const CHRIS_PORTRAIT_CROP = { x: 48, y: 4, s: 160 };
+let chrisLastTalk = -1;
 
-const chrisDlg = {
-  open: false,
-  mode: '',        // 'typing' | 'choices' | 'message'
-  next: '',        // what 'typing' becomes when done: 'choices' | 'message'
-  segs: [],        // [{ text, cls, vis, ghost }]
-  total: 0, shown: 0,
-  timer: null,
-  sel: 0,
-  npc: null,
-  openedAt: 0,
-  lastTalk: -1,
-};
-const dlgEl       = document.getElementById('npc-dialog');
-const dlgText     = document.getElementById('dlg-text');
-const dlgChoices  = document.getElementById('dlg-choices');
-const dlgPortrait = document.getElementById('dlg-portrait');
-
-const LOCK_SVG = '<svg width="10" height="12" viewBox="0 0 5 6" aria-hidden="true"><path fill="currentColor" d="M1 0h3v1H1zM0 1h1v2H0zM4 1h1v2H4zM0 3h5v3H0z"/><path fill="#07070f" d="M2 4h1v1H2z"/></svg>';
-
-// Choice buttons (built once).
-const dlgChoiceEls = DLG_CHOICES.map((c, i) => {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'dlg-choice' + (c.locked ? ' locked' : '');
-  b.textContent = c.label;
-  if (c.locked) {
-    const lock = document.createElement('span');
-    lock.className = 'dlg-lock';
-    lock.innerHTML = LOCK_SVG + '<span>LOCKED</span>';
-    b.appendChild(lock);
-  }
-  b.addEventListener('mouseenter', () => { if (chrisDlg.mode === 'choices') setDlgSel(i); });
-  // click = a real tap/click, so window.open() for BUY TICKETS stays inside the user gesture (iOS)
-  b.addEventListener('click', e => { e.stopPropagation(); if (chrisDlg.mode === 'choices') { setDlgSel(i); pickDlgChoice(); } });
-  dlgChoices.appendChild(b);
-  return b;
-});
-// Tapping the text area skips the typing / continues (mobile has no E key besides the [E] button).
-dlgEl.querySelector('.dlg-main').addEventListener('click', () => { if (chrisDlg.mode !== 'choices') advanceChrisDialog(); });
-
-function setDlgSel(i) {
-  chrisDlg.sel = (i + DLG_CHOICES.length) % DLG_CHOICES.length;
-  dlgChoiceEls.forEach((b, j) => b.classList.toggle('sel', j === chrisDlg.sel));
-}
-
-function drawDlgPortrait() {
-  const c = dlgPortrait.getContext('2d');
-  c.clearRect(0, 0, dlgPortrait.width, dlgPortrait.height);
-  c.imageSmoothingEnabled = false;
-  if (!chrisSpriteImg.complete || !chrisSpriteImg.naturalWidth) return;
-  const p = DLG_PORTRAIT_CROP;
-  c.drawImage(chrisSpriteImg, p.x, p.y, p.s, p.s, 0, 0, dlgPortrait.width, dlgPortrait.height);
-}
-
-function greetingSegs() {
+function chrisGreetingSegs() {
   const name = String(playerName || 'ANON').toUpperCase();
   return [{ text: "WHAT'S GOOD " }, { text: name, cls: 'dlg-name' }, { text: '? WHAT BRINGS YOU BY?' }];
 }
 
-// Type out `segs` ([{ text, cls? }]); when done go to `next` ('choices' or 'message').
-function dlgSay(segs, next, instant) {
-  clearInterval(chrisDlg.timer);
-  chrisDlg.timer = null;
-  dlgText.textContent = '';
-  chrisDlg.segs = segs.map(s => {
-    const vis = document.createElement('span'), ghost = document.createElement('span');
-    if (s.cls) vis.className = s.cls;
-    ghost.className = 'dlg-ghost' + (s.cls ? ' ' + s.cls : '');
-    dlgText.append(vis, ghost);
-    return { text: s.text, vis, ghost };
-  });
-  chrisDlg.total = chrisDlg.segs.reduce((n, s) => n + s.text.length, 0);
-  chrisDlg.shown = 0;
-  chrisDlg.next  = next;
-  chrisDlg.mode  = 'typing';
-  dlgEl.classList.remove('choosing', 'more');
-  if (instant) { finishDlgTyping(); return; }
-  renderDlgText();
-  chrisDlg.timer = setInterval(() => {
-    chrisDlg.shown++;
-    renderDlgText();
-    const ch = dlgCharAt(chrisDlg.shown - 1);
-    if (ch && ch !== ' ') TanaAudio.play('score_tick');   // soft blip (its own 60 ms min gap thins it out)
-    if (chrisDlg.shown >= chrisDlg.total) finishDlgTyping();
-  }, DLG_TYPE_MS);
-}
-
-function dlgCharAt(i) {
-  for (const s of chrisDlg.segs) { if (i < s.text.length) return s.text[i]; i -= s.text.length; }
-  return '';
-}
-
-function renderDlgText() {
-  let n = chrisDlg.shown;
-  for (const s of chrisDlg.segs) {
-    const k = Math.max(0, Math.min(s.text.length, n));
-    s.vis.textContent   = s.text.slice(0, k);
-    s.ghost.textContent = s.text.slice(k);
-    n -= s.text.length;
-  }
-}
-
-function finishDlgTyping() {
-  clearInterval(chrisDlg.timer);
-  chrisDlg.timer = null;
-  chrisDlg.shown = chrisDlg.total;
-  renderDlgText();
-  chrisDlg.mode = chrisDlg.next;
-  if (chrisDlg.mode === 'choices') { dlgEl.classList.add('choosing'); setDlgSel(chrisDlg.sel); }
-  else dlgEl.classList.add('more');   // ▼ — E to continue
-}
-
-function showDlgChoices() { dlgSay(greetingSegs(), 'choices', true); }
-
 function openChrisDialog(npc) {
-  if (chrisDlg.open) return;
-  chrisDlg.open = true;
-  chrisDlg.npc = npc;
-  chrisDlg.sel = 0;
-  chrisDlg.openedAt = Date.now();
-  drawDlgPortrait();
-  dlgEl.classList.add('open');
-  TanaAudio.play('ui_open');
-  dlgSay(greetingSegs(), 'choices');
+  openNpcDialogue({
+    npc,
+    name: 'CHRIS',
+    portrait: { img: chrisSpriteImg, crop: CHRIS_PORTRAIT_CROP },
+    lines: [chrisGreetingSegs()],
+    choices: [
+      { label: 'BUY TICKETS', pick: d => {
+          d.close(true);
+          if (TICKET_URL) openTicketLink(TICKET_URL, 'chris');   // same gesture → iOS-safe; counted in link_clicks
+          else openTourDates();
+        } },
+      { label: 'UPGRADE SKILLS', locked: true, pick: d => d.say(SKILLS_LOCKED_LINE) },
+      { label: 'TALK', pick: d => {
+          let i = Math.floor(Math.random() * TALK_LINES.length);
+          if (TALK_LINES.length > 1 && i === chrisLastTalk) i = (i + 1) % TALK_LINES.length;   // no instant repeat
+          chrisLastTalk = i;
+          d.say(TALK_LINES[i].toUpperCase());
+        } },
+      { label: 'LATER', pick: d => d.close() },
+    ],
+    anchor: () => nearNpc(npc),
+  });
 }
 
-function closeChrisDialog(silent) {
-  if (!chrisDlg.open) return;
-  clearInterval(chrisDlg.timer);
-  chrisDlg.timer = null;
-  chrisDlg.open = false;
-  chrisDlg.mode = '';
-  dlgEl.classList.remove('open', 'choosing', 'more');
-  if (!silent) TanaAudio.play('ui_close');
-}
+// ─────────────────────────────────────────────────────────
+//  SECURITY — the bouncer by the room 1 exit. [E] at the street exit ('room-exit') opens this
+//  instead of going straight outside. LET'S GO runs startRoomTransition() exactly as before and is
+//  the default, and the choices are live while he talks (quickPick), so "E, E" still walks you out.
+// ─────────────────────────────────────────────────────────
+// Front idle frame of bouncernpcv2.png is (0,0)–(256,256); this square is his head and shoulders.
+const SECURITY_PORTRAIT_CROP = { x: 40, y: 0, s: 160 };
 
-// E / Enter / mobile [E] / tap on the text.
-function advanceChrisDialog() {
-  if (!chrisDlg.open || Date.now() - chrisDlg.openedAt < 150) return;   // the E that opened it (or key repeat)
-  if (chrisDlg.mode === 'typing')  { finishDlgTyping(); return; }
-  if (chrisDlg.mode === 'message') { showDlgChoices(); return; }
-  if (chrisDlg.mode === 'choices') pickDlgChoice();
+function openSecurityDialog(exitObj) {
+  openNpcDialogue({
+    npc: npcs.find(n => n.id === 'bouncer_npc') || null,
+    name: 'SECURITY',
+    portrait: { img: bouncerNpcImg, crop: SECURITY_PORTRAIT_CROP },
+    lines: ["IT'S CRAZY OUT THERE.", 'TAKE THIS, AND GOOD LUCK.'],
+    defaultChoice: 0,
+    quickPick: true,
+    choices: [
+      { label: "LET'S GO", pick: d => { d.close(true); startRoomTransition(); } },
+      { label: "I'M WITH GANG", locked: true, lockText: 'MULTIPLAYER · COMING SOON',
+        pick: d => d.say("SQUAD RUNS AREN'T OPEN YET. SOON.") },
+      { label: 'JOIN TANA', locked: true, lockText: 'TANA IS OFFLINE · COMING SOON',
+        pick: d => d.say("TANA'S NOT ON RIGHT NOW. CHECK BACK.") },
+    ],
+    anchor: () => !exitObj.zone || rectsOverlap(playerFeetRect(), exitObj.zone),
+  });
 }
-
-function pickDlgChoice() {
-  const choice = DLG_CHOICES[chrisDlg.sel];
-  if (!choice) return;
-  TanaAudio.play('ui_click');
-  if (choice.id === 'tickets') {
-    closeChrisDialog(true);
-    if (TICKET_URL) openTicketLink(TICKET_URL, 'chris');   // same gesture → iOS-safe; counted in link_clicks
-    else openTourDates();
-  } else if (choice.id === 'skills') {
-    dlgSay([{ text: SKILLS_LOCKED_LINE }], 'message');
-  } else if (choice.id === 'talk') {
-    let i = Math.floor(Math.random() * TALK_LINES.length);
-    if (TALK_LINES.length > 1 && i === chrisDlg.lastTalk) i = (i + 1) % TALK_LINES.length;   // no instant repeat
-    chrisDlg.lastTalk = i;
-    dlgSay([{ text: TALK_LINES[i].toUpperCase() }], 'message');
-  } else {
-    closeChrisDialog();
-  }
-}
-
-// Called from update() every frame while open (movement is frozen): walking away closes it —
-// pushing the joystick, or the player somehow ending up out of Chris's range.
-function watchChrisDialog() {
-  if (joy.active && Math.hypot(joy.dx, joy.dy) > 0.6) { closeChrisDialog(); return; }
-  const npc = chrisDlg.npc;
-  if (!npc) return;
-  const d = Math.hypot((player.x + PW / 2) - (npc.x + npc.w / 2), (player.y + FEET_OY + FEET_H / 2) - npc.baseY);
-  if (d > INTERACT_RANGE * 1.25) closeChrisDialog();
-}
-
-window.addEventListener('keydown', e => {
-  if (!chrisDlg.open || chatOpen) return;
-  const t = e.target;
-  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
-  const k = e.key;
-  if (k === 'Escape') { closeChrisDialog(); return; }
-  if (k === 'Enter') { e.preventDefault(); if (!e.repeat) advanceChrisDialog(); return; }
-  if (chrisDlg.mode !== 'choices') return;
-  if (k === 'ArrowUp'   || k === 'w' || k === 'W') { e.preventDefault(); setDlgSel(chrisDlg.sel - 1); }
-  if (k === 'ArrowDown' || k === 's' || k === 'S') { e.preventDefault(); setDlgSel(chrisDlg.sel + 1); }
-});
 
 // ─────────────────────────────────────────────────────────
 //  SCOREBOARD — Zombie Street leaderboard popup (assets/leaderboard.js).
@@ -3311,7 +3639,7 @@ function openScoreboard() {
 function update(dt = 1) {
 
   if (nameScreenOpen || popupOpen || chatOpen || tvOpen || roomTransitioning) return;
-  if (chrisDlg.open) { watchChrisDialog(); return; }   // player frozen while talking to Chris
+  if (npcDlg.open) { watchNpcDialogue(); return; }     // player frozen while an NPC dialogue is open
 
   let vx = 0, vy = 0;
 
@@ -3376,17 +3704,7 @@ if (moving) {
       }
     }
     _bouncerNpc._idleFrame = _anyInZone ? 1 : 0;
-
-    // The bouncer talks when the LOCAL player's feet step into the zone (outside → inside).
-    // Local only (never broadcast). Re-arms once they have left; at most once per 30 s.
-    const _inZone = rectsOverlap(playerFeetRect(), WELCOME_ZONE);
-    if (_bouncerZoneWas === null) _bouncerZoneWas = _inZone;     // first frame: just learn the state
-    else if (_inZone && !_bouncerZoneWas && Date.now() - _bouncerLastSay >= BOUNCER_SAY_COOLDOWN_MS) {
-      _bouncerLastSay = Date.now();
-      _bouncerNpc._chat    = BOUNCER_LINES[Math.floor(Math.random() * BOUNCER_LINES.length)];
-      _bouncerNpc._chatExp = Date.now() + 4000;
-    }
-    _bouncerZoneWas = _inZone;
+    // (He no longer talks in a floating bubble — his lines are in the SECURITY dialogue at the exit.)
   }
 
   updateCamera();
@@ -3643,7 +3961,8 @@ function drawNPC(npc) {
   }
 }
 
-// NPC name tag + chat bubble (UI — drawn after the lighting passes).
+// NPC name tag + chat bubble (UI — drawn after the lighting passes). No NPC sets _chat any more
+// (Chris and SECURITY talk in the dialogue box); the bubble code below is kept but unused.
 function drawNPCUI(npc) {
   const sx = wx(npc.x);
   const sy = wy(npc.y);
@@ -3663,7 +3982,7 @@ function drawNPCUI(npc) {
   }
 
   // Chris's "talk to me" marker above his name tag (hidden while his dialogue box is open).
-  if (npc.id === 'chris' && !chrisDlg.open) drawNpcMarker(sx + npc.w / 2, sy - 27);
+  if (npc.id === 'chris' && !(npcDlg.open && npcDlg.cfg && npcDlg.cfg.npc === npc)) drawNpcMarker(sx + npc.w / 2, sy - 27);
 
   if (npc._chat && Date.now() < npc._chatExp) {
     const HOLD = 2000, RISE = 3000;
@@ -4195,7 +4514,7 @@ function render() {
         if (obj.drawUI) obj.drawUI(ctx);   // e.g. the street exit's chevron (unlit, after the lighting)
         // Interaction prompt — minimized pip always shown for interactables,
         // expands into full [E] Label badge as the player approaches.
-        if (obj.interactable && !popupOpen && !tvOpen && !chrisDlg.open) {
+        if (obj.interactable && !popupOpen && !tvOpen && !npcDlg.open) {
           if (obj.promptT === undefined) obj.promptT = 0;
           const target = (obj === nearby) ? 1 : 0;
           obj.promptT += (target - obj.promptT) * 0.18;
