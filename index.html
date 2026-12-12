@@ -846,10 +846,25 @@ let   _worldChannel = null;
 //  over the whole frame. All four images are 1537×768, 1:1 with world coords.
 //  Name tags, chat bubbles, [E] prompts, HUD, debug and popups stay unlit.
 // ─────────────────────────────────────────────────────────
-const NIGHT_LIGHTING        = true;   // MASTER SWITCH. false = Room 1 exactly as before (day background, no lighting passes)
+const NIGHT_LIGHTING        = true;   // MASTER SWITCH for the lighting passes (day or night). false = Room 1 exactly as before (base_newfr.png, no lighting passes)
+const LIGHTING_TIME         = 'day';  // 'day' | 'night' — which image set + strengths the lighting passes use. Override per visit with ?time=night / ?time=day
 const LIGHTING_MODE         = 'perSprite'; // 'perSprite' (default: each sprite lit on its own, cheap) | 'fullscreen' (the old full-screen layer + mask compositing, for comparison)
-const LIGHT_SCREEN_STRENGTH = 0.25;   // 0..1  strength of the screen (highlight) map on sprites
-const TV_GLOW_STRENGTH      = 0.85;   // 0..1  peak alpha of the tinted TV glow (screen blend) at normal brightness
+const LIGHT_SCREEN_STRENGTH     = 0.25;   // NIGHT 0..1  strength of the screen (highlight) map on sprites
+const TV_GLOW_STRENGTH          = 0.85;   // NIGHT 0..1  peak alpha of the tinted TV glow (screen blend) at normal brightness
+const LIGHT_SCREEN_STRENGTH_DAY = 0.30;   // DAY   0..1  same, for the day maps
+const TV_GLOW_STRENGTH_DAY      = 0.35;   // DAY   0..1  same, kept subtle in daylight
+
+// The active time of day: ?time=day|night in the URL wins over LIGHTING_TIME (switch the room for events without a deploy).
+const lightingTime = (() => {
+  const q = (new URLSearchParams(location.search).get('time') || '').toLowerCase();
+  return (q === 'day' || q === 'night') ? q : LIGHTING_TIME;
+})();
+// Per-time image set and tuning, fed to the (shared) lighting passes below.
+const LIGHTING_SET = lightingTime === 'day'
+  ? { bg: 'assets/base_day.png',     mul: 'assets/lightmap_multiply_day.png', scr: 'assets/lightmap_screen_day.png', screenStrength: LIGHT_SCREEN_STRENGTH_DAY, tvGlowStrength: TV_GLOW_STRENGTH_DAY }
+  : { bg: 'assets/base_nightv2.png', mul: 'assets/lightmap_multiplyv2.png',   scr: 'assets/lightmap_screenv2.png',   screenStrength: LIGHT_SCREEN_STRENGTH,     tvGlowStrength: TV_GLOW_STRENGTH };
+const lightScreenStrength = LIGHTING_SET.screenStrength;
+const tvGlowStrength      = LIGHTING_SET.tvGlowStrength;
 const TV_SAMPLE_HZ          = 8;      // how often the TV video's average colour is sampled
 const TV_FLICKER_AMOUNT     = 0.12;   // 0..1  size of the subtle TV flicker (0 = steady)
 const TV_COLOR_SMOOTH_MS    = 250;    // glow colour/brightness ease toward each new sample over about this long (short, so it tracks the video)
@@ -858,7 +873,7 @@ const TV_LUMA_LO = 0.03, TV_LUMA_HI = 0.35; // video brightness (0..1) -> glow s
 const TV_FALLBACK_RGB       = [60, 200, 175]; // gentle teal, used ONLY while the video isn't playing at all
 
 // Runtime state for the lighting passes (set up by resizeGame / render).
-let lightingOn   = NIGHT_LIGHTING;    // can drop to false if base_night.png fails to load
+let lightingOn   = NIGHT_LIGHTING;    // drops to false if the lit background (or, for day, a map) fails to load
 let lightDebug   = 0;                 // debug view (backtick on, then L): 0 normal, 1 multiply map only, 2 screen map only
 let layerCanvas = null, layerCtx = null; // transparent layer the Y-sorted sprites are drawn onto
 let litCanvas   = null, litCtx   = null; // that layer after the multiply + screen passes
@@ -945,18 +960,25 @@ function loadImg(src) {
   return img;
 }
 
-const bgImg             = loadImg(NIGHT_LIGHTING ? 'assets/base_nightv2.png' : 'assets/base_newfr.png');
-// Night art missing? Fall back to the day room with no lighting rather than a blank one.
-if (NIGHT_LIGHTING) bgImg.addEventListener('error', () => {
-  console.warn('[TANA.EXE] base_night.png failed to load — using the day room.');
+const bgImg             = loadImg(NIGHT_LIGHTING ? LIGHTING_SET.bg : 'assets/base_newfr.png');
+// Lit art missing? Fall back to the plain room (base_newfr.png) with no lighting rather than a blank one.
+function fallBackToPlainRoom(what) {
+  if (!lightingOn) return;
+  console.warn(`[TANA.EXE] ${what} failed to load — using base_newfr.png with no lighting.`);
   lightingOn = false;
-  bgImg.src = 'assets/base_newfr.png';
-}, { once: true });
+  if (!bgImg.src.endsWith('assets/base_newfr.png')) bgImg.src = 'assets/base_newfr.png';
+}
+if (NIGHT_LIGHTING) bgImg.addEventListener('error', () => fallBackToPlainRoom(LIGHTING_SET.bg), { once: true });
 
-// Lighting maps (world-space, 1537×768) — only fetched when night lighting is on.
-const lightMulImg  = NIGHT_LIGHTING ? loadImg('assets/lightmap_multiplyv2.png') : null;
-const lightScrImg  = NIGHT_LIGHTING ? loadImg('assets/lightmap_screenv2.png')   : null;
+// Lighting maps (world-space, 1537×768) — only fetched when lighting is on; which set depends on lightingTime.
+const lightMulImg  = NIGHT_LIGHTING ? loadImg(LIGHTING_SET.mul) : null;
+const lightScrImg  = NIGHT_LIGHTING ? loadImg(LIGHTING_SET.scr) : null;
 const tvGlowImg    = NIGHT_LIGHTING ? loadImg('assets/tvglow.png')            : null;
+// Day: a missing map also drops to the plain room (the day background isn't meant to be seen unlit).
+if (NIGHT_LIGHTING && lightingTime === 'day') {
+  lightMulImg.addEventListener('error', () => fallBackToPlainRoom(LIGHTING_SET.mul), { once: true });
+  lightScrImg.addEventListener('error', () => fallBackToPlainRoom(LIGHTING_SET.scr), { once: true });
+}
 const skinImgs = [
   loadImg('assets/spritetestf2.png'),
   loadImg('assets/girlsprite.png'),
@@ -2790,7 +2812,7 @@ function drawHUD() {
 //   1. background (base_night.png) → main canvas, NOT lit.
 //   2. the Y-sorted sprites (props, local + remote players, NPCs) are drawn in
 //      their usual depth order onto a separate transparent LAYER.
-//   3. lit = black + layer, × multiply map, + screen map at LIGHT_SCREEN_STRENGTH,
+//   3. lit = black + layer, × multiply map, + screen map at lightScreenStrength (LIGHT_SCREEN_STRENGTH or _DAY),
 //      then masked back to the layer's own alpha — so only sprite pixels are
 //      touched and the background underneath stays as painted.
 //   4. lit layer → main canvas, then the TV glow (screen blend) over everything.
@@ -2836,7 +2858,7 @@ function compositeLitLayer(mainCtx) {
   litCtx.globalCompositeOperation = 'multiply';
   litCtx.drawImage(lightMulImg, wx(0), wy(0));
   litCtx.globalCompositeOperation = 'screen';
-  litCtx.globalAlpha = LIGHT_SCREEN_STRENGTH;
+  litCtx.globalAlpha = lightScreenStrength;
   litCtx.drawImage(lightScrImg, wx(0), wy(0));
   litCtx.restore();
 
@@ -2859,7 +2881,7 @@ function compositeLitLayer(mainCtx) {
 //  Every sprite is lit on its own, then drawn straight onto the main canvas in depth order — so
 //  occlusion just works and no screen-sized layer is needed. Same recipe as the full-screen pass:
 //  black + sprite → × the matching crop of the multiply map → + the screen map crop at
-//  LIGHT_SCREEN_STRENGTH → masked back to the sprite's own alpha.
+//  lightScreenStrength → masked back to the sprite's own alpha.
 //   • static props: lit ONCE at world size (litStatic), cached on the object, drawn every frame;
 //   • moving / animated sprites: relit every frame in two small reusable scratch canvases (litDynamic).
 //  The recipe works in WORLD pixels (the maps are 1:1 with the world), `bx,by` = world top-left.
@@ -2874,7 +2896,7 @@ function litRecipe(dstCtx, srcCanvas, bx, by, w, h) {
   dstCtx.globalCompositeOperation = 'multiply';
   dstCtx.drawImage(lightMulImg, bx, by, w, h, 0, 0, w, h);
   dstCtx.globalCompositeOperation = 'screen';
-  dstCtx.globalAlpha = LIGHT_SCREEN_STRENGTH;
+  dstCtx.globalAlpha = lightScreenStrength;
   dstCtx.drawImage(lightScrImg, bx, by, w, h, 0, 0, w, h);
   dstCtx.globalAlpha = 1;
   dstCtx.globalCompositeOperation = 'destination-in';
@@ -3032,7 +3054,7 @@ function drawTvGlow(mainCtx, now) {
   const u = Math.max(0, Math.min(1, (L.luma - TV_LUMA_LO) / (TV_LUMA_HI - TV_LUMA_LO)));
   const bright = u * u * (3 - 2 * u);
   const flick = Math.max(0.3, 1 + TV_FLICKER_AMOUNT * bright * (0.5 * Math.sin(now * 0.011) + 0.3 * Math.sin(now * 0.027 + 1.3) + 0.4 * L.noise));
-  const alpha = Math.max(0, Math.min(1, TV_GLOW_STRENGTH * bright * flick));
+  const alpha = Math.max(0, Math.min(1, tvGlowStrength * bright * flick));
   if (alpha < 0.002) return;
 
   mainCtx.save();
@@ -3181,7 +3203,7 @@ function render() {
   renderList.sort((a, b) => a.baseY - b.baseY);
 
   if (!lightingReady()) {
-    // Day mode (NIGHT_LIGHTING off), or the night maps haven't loaded yet:
+    // Lighting off (NIGHT_LIGHTING false or a fallback), or the maps haven't loaded yet:
     // exactly the original single pass, sprite then its UI, in depth order.
     for (const item of renderList) { item.fn(); item.ui(); }
   } else if (LIGHTING_MODE === 'perSprite') {
@@ -3289,7 +3311,7 @@ function render() {
     ctx.fillText('[ ` ] DEBUG ON', VIEW_W - 6, dbgBtm - 30);
     ctx.fillText(perfDebugLine(), VIEW_W - 6, dbgBtm - 46);
     if (NIGHT_LIGHTING) {
-      ctx.fillText(`[ L ] LIGHT: ${['LIT (normal)', 'MULTIPLY MAP ONLY', 'SCREEN MAP ONLY'][lightDebug]}${lightingReady() ? '' : ' (maps not active)'}`, VIEW_W - 6, dbgBtm - 14);
+      ctx.fillText(`[ L ] LIGHT (${lightingTime.toUpperCase()}): ${['LIT (normal)', 'MULTIPLY MAP ONLY', 'SCREEN MAP ONLY'][lightDebug]}${lightingReady() ? '' : ' (maps not active)'}`, VIEW_W - 6, dbgBtm - 14);
     }
   }
 
