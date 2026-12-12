@@ -3,13 +3,13 @@
    Loaded by index.html and zombies.html in <head>, before anything that opens a panel.
 
    1. SIZES — CSS variables every panel uses:
-        --tp-w       small panels (plaque, links, chat, bouncer, entry)
-        --tp-w-wide  big panels (fan wall, wardrobe, channels, studio PC, game over)
+        --tp-w       every panel's compact width: one column, stacked
+        --tp-w-wide  the wide width, used ONLY with .tp-wide (see 4)
         --tp-h       max panel height: the screen minus a 12px margin and the safe areas.
                      The vh value is written first and the dvh one after it (only where
                      the browser knows dvh), so the modern unit wins.
-      Touch landscape (or any landscape screen 500px tall or less): wide panels grow to min(92vw, 900px)
-      and lay out in two columns where that saves height. Touch portrait: min(94vw, 420px).
+      Touch landscape (or any landscape screen 500px tall or less): --tp-w-wide is min(92vw, 900px).
+      Touch portrait: both min(94vw, 420px).
 
    2. ONE SCROLLER PER PANEL — TanaPanel.scroller(box, body): `body` is the only thing that
       scrolls (header + ✕ stay put). Adds a soft fade at the bottom edge while there's more
@@ -19,6 +19,12 @@
       (closeTopOverlay), and a tap on its dark backdrop closes it, except while a text field in
       the card is focused with text in it: then the first tap only blurs the field (drops the
       keyboard) and a second tap closes.
+
+   4. SMALL BY DEFAULT — TanaPanel.autoFit(box): every panel starts compact. After it renders, on
+      resize / rotate and whenever its content changes, autoFit checks whether its scroll body would
+      scroll at the compact width. Only then does it add .tp-wide (width var(--tp-w-wide), plus any
+      two-column layout that panel defines under .tp-wide), and only if wide actually scrolls less.
+      Never wide just because the screen is landscape.
    ───────────────────────────────────────────────────────── */
 (function () {
   'use strict';
@@ -99,6 +105,7 @@
   function scroller(box, body) {
     if (!box || !body || body._tpScroll) return;
     body._tpScroll = true;
+    box._tpBody = body;
     body.classList.add('tp-scroll');
     const fade = document.createElement('div');
     fade.className = 'tp-fade';
@@ -142,6 +149,38 @@
     try { if (window.ResizeObserver) new ResizeObserver(later).observe(body); } catch (_) {}
     later();
     return { update: later };
+  }
+
+  // ── 4. autoFit ──
+  function autoFit(box) {
+    if (!box) return null;
+    if (box._tpFit) { box._tpFit.update(); return box._tpFit; }
+    const body = box._tpBody || box.querySelector('.tp-scroll') || box;
+    let queued = false, mo = null;
+    const over = () => body.scrollHeight - body.clientHeight;
+    function fit() {
+      queued = false;
+      if (!box.isConnected || !body.clientHeight) return;   // not on screen: nothing to measure
+      box.classList.remove('tp-wide');
+      const compact = over();
+      if (compact > 2) {
+        box.classList.add('tp-wide');
+        if (over() >= compact) box.classList.remove('tp-wide');   // wide doesn't help: stay compact
+      }
+      if (mo) mo.takeRecords();   // our own class changes aren't "content changes"
+    }
+    const later = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
+    try {
+      mo = new MutationObserver(later);
+      mo.observe(body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+      mo.observe(box, { attributes: true, attributeFilter: ['class', 'style'] });   // mode / open changes
+    } catch (_) {}
+    body.addEventListener('load', later, true);   // images finishing late
+    window.addEventListener('resize', later);
+    window.addEventListener('orientationchange', () => setTimeout(later, 250));
+    box._tpFit = { update: later, now: fit };
+    later();
+    return box._tpFit;
   }
 
   // ── 3. overlays ──
@@ -192,6 +231,6 @@
     if (closeTopOverlay()) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
 
-  window.TanaPanel = { scroller, overlay, closeTopOverlay, anyOpen: () => openOnes().length > 0 };
+  window.TanaPanel = { scroller, overlay, autoFit, closeTopOverlay, anyOpen: () => openOnes().length > 0 };
   window.closeTopOverlay = closeTopOverlay;
 })();

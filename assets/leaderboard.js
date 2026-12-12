@@ -307,7 +307,8 @@
     // Saved by a signed-in account (user_id set) → the name in the verified style (assets/nametag.js).
     if (!youLabel && r.user_id && window.TanaName) {
       l.textContent = `#${rank} `;
-      l.appendChild(window.TanaName.el(String(r.name || 'ANON').toUpperCase()));
+      l.appendChild(window.TanaName.el(String(r.name || 'ANON').toUpperCase(), null, r.user_id));
+      if (window.TanaName.fillRoles) window.TanaName.fillRoles(l);   // artist / staff styles (batched lookup)
     }
     if (r.from_app) l.appendChild(el('span', 'tb-app', 'APP'));   // played from the installed app
     if (mine && !youLabel) l.appendChild(el('span', 'tb-you', 'YOU'));

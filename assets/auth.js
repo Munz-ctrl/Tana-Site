@@ -11,8 +11,8 @@
      • if supabase-js itself failed to load, client is null and every method
        answers { ok: false, error: 'NETWORK' }.
 
-   Error codes: NETWORK, NAME_TAKEN, BAD_LOGIN, NOT_CONFIRMED, WEAK_PASSWORD,
-                RATE_LIMIT, BAD_EMAIL, NOT_SIGNED_IN, UNKNOWN.
+   Error codes: NETWORK, NAME_TAKEN, NAME_RESERVED, BAD_LOGIN, NOT_CONFIRMED, WEAK_PASSWORD,
+                RATE_LIMIT, BAD_EMAIL, EMAIL_TAKEN, SAME_PASSWORD, REAUTH, NOT_SIGNED_IN, UNKNOWN.
 
    No passwords or tokens are stored by this file. supabase-js keeps its own
    session in localStorage (sb-<project>-auth-token) and syncs it across tabs,
@@ -52,10 +52,22 @@
 
   // ── State ──
   let user = null;          // supabase user, or null (guest)
-  let profile = null;       // { id, display_name, skin, created_at } or null
+  let profile = null;       // { id, display_name, skin, created_at, role } or null
+  let ownedSkins = [];      // skin_index rows from skin_owners for this user (exclusive skins)
   let recovery = linkType === 'recovery';   // came back from a reset link → wants a new password
   let announced = null;     // user id we last emitted 'signed_in' for
   const listeners = new Set();
+
+  // ── Reserved names — the SAME rule as the database's public.is_reserved_name(): uppercase, drop
+  //    everything that isn't A-Z / 0-9, then compare with this list. So "T A N A", "_TANA_",
+  //    "CHRIS_SKYLARK" are reserved; "TANA07", "TANAFAN", "CHRIS", "XTANA" are not.
+  //    Only applies to CHOOSING a name (sign-up, guest names). Official accounts the database
+  //    already gave one of these (role artist / staff) keep it.
+  const RESERVED_NAMES = ['TANA', 'CHRISSKYLARK', 'SKYLARK'];
+  function isReservedName(name) {
+    const key = String(name == null ? '' : name).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return RESERVED_NAMES.includes(key);
+  }
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   function withTimeout(p, ms) {
@@ -81,6 +93,10 @@
     if (err.name === 'AuthRetryableFetchError' || err.name === 'TypeError' || /fetch|network|load failed/.test(msg)) return 'NETWORK';
     if (code === 'email_not_confirmed' || msg.includes('not confirmed')) return 'NOT_CONFIRMED';
     if (code === 'invalid_credentials' || msg.includes('invalid login')) return 'BAD_LOGIN';
+    if (msg.includes('reserved name')) return 'NAME_RESERVED';
+    if (code === 'same_password' || msg.includes('different from the old')) return 'SAME_PASSWORD';
+    if (code === 'reauthentication_needed' || msg.includes('reauthenticat')) return 'REAUTH';
+    if (code === 'email_exists' || msg.includes('already been registered')) return 'EMAIL_TAKEN';
     if (code === 'weak_password' || msg.includes('password should')) return 'WEAK_PASSWORD';
     if (code === 'email_address_invalid' || code === 'validation_failed' || msg.includes('invalid format') || msg.includes('email address') && msg.includes('invalid')) return 'BAD_EMAIL';
     if (status === 429 || code.includes('rate_limit') || msg.includes('rate limit') || msg.includes('security purposes')) return 'RATE_LIMIT';
@@ -107,7 +123,7 @@
     if (!u) return null;
     try {
       const { data, error } = await withTimeout(
-        client.from('profiles').select('id,display_name,skin,created_at').eq('id', u.id).maybeSingle(),
+        client.from('profiles').select('id,display_name,skin,created_at,role').eq('id', u.id).maybeSingle(),
         CALL_MS);
       if (error) throw error;
       if (data) return data;
@@ -118,11 +134,27 @@
     const skin = parseInt(md.skin, 10);
     return {
       id: u.id,
-      display_name: cleanName(md.display_name) || 'PLAYER',
+      // from the account, so never cut to the 12 a player can type (official names run to 14)
+      display_name: String(md.display_name || '').replace(/[^a-zA-Z0-9_ ]/g, '').trim().slice(0, 14).toUpperCase() || 'PLAYER',
+      role: 'player',
       skin: skin >= 0 && skin <= 31 ? skin : 0,
       created_at: u.created_at || null,
       _fallback: true,
     };
+  }
+
+  // Exclusive skins this user owns (public.skin_owners). [] on any error: nobody gets one by failing.
+  async function loadOwnedSkins(u) {
+    if (!u) return [];
+    try {
+      const { data, error } = await withTimeout(
+        client.from('skin_owners').select('skin_index').eq('user_id', u.id), CALL_MS);
+      if (error) throw error;
+      return (data || []).map(r => Number(r.skin_index)).filter(n => n >= 0 && n <= 31);
+    } catch (e) {
+      console.warn('[TanaAuth] owned skins load failed:', e);
+      return [];
+    }
   }
 
   // Adopt a session (or none). Loads the profile when the user changes. Emits the event given.
@@ -132,7 +164,7 @@
     const u = session && session.user ? session.user : null;
     if (!u) {
       const was = !!user;
-      user = null; profile = null; recovery = false; announced = null;
+      user = null; profile = null; ownedSkins = []; recovery = false; announced = null;
       if (was || event === 'signed_out') emit('signed_out');
       return;
     }
@@ -140,9 +172,10 @@
     user = u;
     if (event === 'recovery') recovery = true;
     if (!sameUser || !profile || profile._fallback) {
-      const p = await loadProfile(u);
+      const [p, owned] = await Promise.all([loadProfile(u), loadOwnedSkins(u)]);
       if (my !== adoptToken) return;          // a newer auth change superseded this one
       profile = p;
+      ownedSkins = owned;
       if (announced !== u.id) { announced = u.id; emit('signed_in'); }
       emit('profile');
     }
@@ -220,11 +253,21 @@
       try { return !!localStorage.getItem(STORAGE_KEY); } catch (_) { return false; }
     },
     isSignedIn() { return !!user; },
+    isReservedName,
+    RESERVED_NAMES: RESERVED_NAMES.slice(),
+    // Exclusive skins this account owns (cached after sign-in; [] for guests).
+    async ownedExclusiveSkins() {
+      if (!client || !user) return [];
+      await ready;
+      return ownedSkins.slice();
+    },
+    ownsSkin(i) { return !!user && ownedSkins.includes(Number(i)); },   // sync, from the cache
 
     async signUp({ name, email, password, skin }) {
       if (!client) return noClient();
       try {
         const NAME = cleanName(name);
+        if (isReservedName(NAME)) return { ok: false, error: 'NAME_RESERVED' };
         const s = parseInt(skin, 10);
         const { data, error } = await withTimeout(client.auth.signUp({
           email: String(email || '').trim(),
@@ -304,6 +347,55 @@
         emit('profile');
         return { ok: true };
       } catch (e) { return fail(e, 'setNewPassword'); }
+    },
+
+    // ── ACCOUNT SETTINGS (studio PC → PROFILE → gear) ──
+    // New email: Supabase mails a confirm link to BOTH the old and the new address.
+    async updateEmail(email) {
+      if (!client) return noClient();
+      if (!user) return { ok: false, error: 'NOT_SIGNED_IN' };
+      try {
+        const { error } = await withTimeout(client.auth.updateUser(
+          { email: String(email || '').trim() }, { emailRedirectTo: redirectTo() }));
+        if (error) return fail(error, 'updateEmail');
+        return { ok: true };
+      } catch (e) { return fail(e, 'updateEmail'); }
+    },
+    async updatePassword(password) {
+      if (!client) return noClient();
+      if (!user) return { ok: false, error: 'NOT_SIGNED_IN' };
+      try {
+        const { error } = await withTimeout(client.auth.updateUser({ password: String(password || '') }));
+        if (error) return fail(error, 'updatePassword');
+        return { ok: true };
+      } catch (e) { return fail(e, 'updatePassword'); }
+    },
+    // Ends every session of this account (all devices). If the server can't be reached nothing
+    // changes (still signed in here) so the player can try again and the other devices really end.
+    async signOutEverywhere() {
+      if (!client) return noClient();
+      if (!user) return { ok: false, error: 'NOT_SIGNED_IN' };
+      try {
+        const { error } = await withTimeout(client.auth.signOut({ scope: 'global' }));
+        if (error) return fail(error, 'signOutEverywhere');
+      } catch (e) { return fail(e, 'signOutEverywhere'); }
+      try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+      await adopt(null, 'signed_out');
+      return { ok: true };
+    },
+    // public.delete_my_account(): deletes this auth user (profile + skins go with it; scores keep
+    // their rows with user_id cleared). Then signs out locally. On failure nothing is signed out.
+    async deleteAccount() {
+      if (!client) return noClient();
+      if (!user) return { ok: false, error: 'NOT_SIGNED_IN' };
+      try {
+        const { error } = await withTimeout(client.rpc('delete_my_account'));
+        if (error) return fail(error, 'deleteAccount');
+      } catch (e) { return fail(e, 'deleteAccount'); }
+      try { await withTimeout(client.auth.signOut({ scope: 'local' }), 3000); } catch (_) {}
+      try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+      await adopt(null, 'signed_out');
+      return { ok: true };
     },
 
     // profiles.skin for the signed-in user (RLS: own row, skin column only).

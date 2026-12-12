@@ -426,22 +426,25 @@
     #go-install { margin-top: 10px; font-size: 6px; color: #7a8099; letter-spacing: 1px; }
     #go-install u { color: #f9c74f; cursor: pointer; padding: 6px 4px; }
 
-    /* Touch landscape (or any landscape screen ≤ 500px tall): wide panel. Left: the run (stats, name, result, claim). Right: the board,
-       with PLAY AGAIN / BACK TO THE CRIB side by side under it. */
+    /* Wide — only when the stacked panel would scroll (TanaPanel.autoFit adds .tp-wide). Left: the run
+       (stats, name, result, claim). Right: the board, with PLAY AGAIN / BACK TO THE CRIB side by side under it. */
+    #gameover-box.tp-wide { width: var(--tp-w-wide); }
+    #gameover-box.tp-wide #go-scroll {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto 1fr;
+      column-gap: 18px; align-items: start;
+    }
+    #gameover-box.tp-wide #go-left    { grid-column: 1; grid-row: 1 / span 2; }
+    #gameover-box.tp-wide #go-board   { grid-column: 2; grid-row: 1; margin: 0; border-top: none; padding-top: 0;
+                                        border-left: 1px solid #2a1420; padding-left: 14px; }
+    #gameover-box.tp-wide #go-actions { grid-column: 2; grid-row: 2; align-self: end; display: flex; flex-wrap: wrap; gap: 6px;
+                                        padding: 8px 0 0 15px; }
+    #gameover-box.tp-wide #go-actions > button { flex: 1 1 0; margin: 0; min-height: 36px; }
+    #gameover-box.tp-wide #go-actions > #go-install { flex: 1 0 100%; margin-top: 2px; }
+
+    /* Touch landscape (or any landscape screen ≤ 500px tall): tighter spacing; the width stays compact. */
     @media (hover: none) and (pointer: coarse) and (orientation: landscape), (max-height: 500px) and (orientation: landscape) {
-      #gameover-box { width: var(--tp-w-wide); --tp-head-h: 34px; }
-      #go-scroll {
-        padding: 8px 14px 10px;
-        display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto 1fr;
-        column-gap: 18px; align-items: start;
-      }
-      #go-left    { grid-column: 1; grid-row: 1 / span 2; }
-      #go-board   { grid-column: 2; grid-row: 1; margin: 0; border-top: none; padding-top: 0;
-                    border-left: 1px solid #2a1420; padding-left: 14px; }
-      #go-actions { grid-column: 2; grid-row: 2; align-self: end; display: flex; flex-wrap: wrap; gap: 6px;
-                    padding: 8px 0 0 15px; }
-      #go-actions > button { flex: 1 1 0; margin: 0; min-height: 36px; }
-      #go-actions > #go-install { flex: 1 0 100%; margin-top: 2px; }
+      #gameover-box { --tp-head-h: 34px; }
+      #go-scroll { padding: 8px 14px 10px; }
       #gameover-stats { line-height: 1.9; margin-bottom: 8px; }
       #go-name-static, #go-name-wrap { margin-bottom: 6px; }
       #go-submit-status { margin: 4px 0; }
@@ -1097,10 +1100,19 @@ canvas.height = VIEW_H;
 const SKINS = (window.TANA_SKINS && window.TANA_SKINS.length) ? window.TANA_SKINS
   : [{ index: 0, id: 'skin_0', name: 'OG', sheet: 'assets/spritetestf2.png', thumb: 'assets/spritetestf2PRV.png', access: 'free' }];
 const skinOf = i => SKINS.find(sk => sk.index === Number(i));
-// 'free' → anyone; 'account' → signed in only; 'locked' → nobody yet. Unknown index → not wearable.
+// 'free' → anyone; 'account' → signed in only; 'locked' → nobody yet; 'exclusive' → signed in and
+// owns it (public.skin_owners, TanaAuth.ownsSkin). Unknown index → not wearable.
 function skinWearable(i, signedIn) {
   const sk = skinOf(i);
-  return !!sk && sk.access !== 'locked' && (sk.access === 'free' || (sk.access === 'account' && !!signedIn));
+  if (!sk || sk.access === 'locked') return false;
+  if (sk.access === 'exclusive') {
+    try { return !!signedIn && !!(window.TanaAuth && window.TanaAuth.ownsSkin(sk.index)); } catch (_) { return false; }
+  }
+  return sk.access === 'free' || (sk.access === 'account' && !!signedIn);
+}
+// Reserved names (TANA, CHRIS SKYLARK, …): the one list + rule is in assets/auth.js. Choosing only.
+function isReservedName(n) {
+  try { return !!(window.TanaAuth && window.TanaAuth.isReservedName(n)); } catch (_) { return false; }
 }
 let playerName    = 'ANON';
 let hasStoredName = false; // did room 1 actually give us a name, vs. defaulting to ANON
@@ -1130,12 +1142,19 @@ function adoptProfileIdentity() {
 }
 // Guests (incl. signed out mid-run, here or in another tab) can't wear an account-only skin:
 // same name, skin 0, verified name gone (profileVerified() checks the session).
+// A reserved name (TANA, …) saved as a GUEST name is dropped too: → ANON, cleared from this device.
 function dropAccountSkin() {
   try {
     const A = window.TanaAuth;
-    if ((!A || !A.isSignedIn()) && !skinWearable(playerSkin, false)) {
+    if (A && A.isSignedIn()) return;
+    if (!skinWearable(playerSkin, false)) {
       playerSkin = 0;
       try { localStorage.setItem('tana-player-skin', '0'); } catch (_) {}
+    }
+    if (hasStoredName && isReservedName(playerName)) {
+      playerName = 'ANON';
+      hasStoredName = false;
+      try { localStorage.removeItem('tana-player-name'); } catch (_) {}
     }
   } catch (_) {}
 }
@@ -2743,7 +2762,7 @@ function showTapPrompt(onGo) {
     TanaAudio.setMusic('room2', 'slow');   // music starts with the fight (this gesture unlocks audio and starts it)
     await TanaAudio.resume();   // resume() is called synchronously, inside the gesture
     // Esc / Shift / etc. can't unlock audio — keep waiting for a real gesture.
-    if (e.type === 'keydown' && TanaAudio.state() === 'suspended') { busy = false; return; }
+    if (e.type === 'keydown' && TanaAudio.state() === 'suspended' && !TanaAudio.isMuted()) { busy = false; return; }
     events.forEach(ev => window.removeEventListener(ev, go, true));
     tapPromptEl.classList.remove('show');
     tapPromptActive = false;
@@ -2920,7 +2939,8 @@ bgImg.onload = () => {
       };
       // Audio still locked (typical on phones after the room-1 page load)?
       // Ask for a tap first; otherwise go straight in.
-      if (TanaAudio.state() === 'suspended') showTapPrompt(beginWave1);
+      // (Muted players aren't asked: a muted game keeps audio suspended on purpose.)
+      if (TanaAudio.state() === 'suspended' && !TanaAudio.isMuted()) showTapPrompt(beginWave1);
       else beginWave1();
     });
   }));
@@ -3580,7 +3600,9 @@ function drawPlayer() {
 
   // Overhead name: the shared tag (assets/nametag.js) — gold + check badge when it's the account's name.
   if (window.drawNameTag) {
-    window.drawNameTag(ctx, sx + PW / 2, sy - 14, playerName, profileVerified(), { color: '#e94560', w: 52 });
+    let role = null;
+    try { const p = window.TanaAuth && window.TanaAuth.profile; role = p && p.role; } catch (_) {}
+    window.drawNameTag(ctx, sx + PW / 2, sy - 14, playerName, profileVerified(), { color: '#e94560', w: 52 }, role);
   } else {
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
     roundRect(ctx, sx + PW / 2 - 26, sy - 22, 52, 16, 2);
@@ -4683,6 +4705,7 @@ function showGameOverOverlay() {
   renderLeaderboard();
   document.getElementById('go-scroll').scrollTop = 0;
   goOverlay.classList.add('active');
+  if (window.TanaPanel && TanaPanel.autoFit) TanaPanel.autoFit(document.getElementById('gameover-box'));   // measure now it's on screen
   TanaAudio.play('ui_open');
 }
 
@@ -4712,6 +4735,11 @@ goSubmitBtn.addEventListener('click', async () => {
   TanaAudio.play('ui_click');
   const typed = goNameInput.value.trim().replace(/[^a-zA-Z0-9_ ]/g, '').substring(0, 12).toUpperCase();
   const name = typed || 'ANON';
+  if (typed && isReservedName(typed)) {
+    let own = false;   // an official account playing under its own name
+    try { const A = window.TanaAuth; own = !!(A && A.isSignedIn() && A.profile && A.profile.display_name === typed); } catch (_) {}
+    if (!own) { goSubmitStatus.textContent = 'NAME RESERVED'; goNameInput.focus(); return; }
+  }
   if (typed) {
     const session = goSession;
     goSubmitBtn.disabled = true;
@@ -4814,6 +4842,7 @@ goCribBtn.addEventListener('click', () => { TanaAudio.play('ui_click'); goToCrib
 // 1.5 s, so thumbs still mashing fire / joystick when the run ends don't leave the room by accident.
 document.getElementById('go-close').addEventListener('click', () => goCribBtn.click());
 TanaPanel.scroller(document.getElementById('gameover-box'), document.getElementById('go-scroll'));
+TanaPanel.autoFit(document.getElementById('gameover-box'));   // compact unless the stacked panel would scroll
 TanaPanel.overlay({ name: 'gameover', z: 200, isOpen: () => goOverlay.classList.contains('active'),
                     close: () => goCribBtn.click(), backdrop: goOverlay, card: document.getElementById('gameover-box'),
                     backdropOk: () => performance.now() - goShownAt > 1500 });

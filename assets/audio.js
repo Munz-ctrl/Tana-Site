@@ -9,6 +9,11 @@
 //  Audio must never block or break the game: a missing/broken file is
 //  warned about once and then treated as silent, and every entry point
 //  swallows its own errors.
+//
+//  Never stop the player's own music: the audio session is 'ambient', so on iPhone our sound MIXES
+//  with Spotify / Apple Music instead of pausing them. Muted = master gain 0 + AudioContext suspended
+//  + our <audio> elements paused, so a muted game holds no audio at all. Starting muted (saved
+//  'tana-muted'), nothing resumes or plays until the player unmutes.
 // ─────────────────────────────────────────────────────────
 (function (global) {
   'use strict';
@@ -121,10 +126,30 @@
     try { master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, DUCK_TC); } catch (_) {}
   }
 
+  let suspendTimer = 0;
+  // Muted: fade the master out, pause the music elements (keeping their place), then suspend the
+  // context. Unmuted (always from a tap / key, so iOS lets it resume): resume and restart the music.
+  function applyMuteState() {
+    if (!ctx) return;
+    clearTimeout(suspendTimer);
+    try {
+      if (muted) {
+        slots.forEach(sl => { if (sl && !sl.el.paused) { try { sl.el.pause(); } catch (_) {} } });
+        suspendTimer = setTimeout(() => {
+          if (!muted || !ctx) return;
+          try { const r = ctx.suspend(); if (r && r.catch) r.catch(() => {}); } catch (_) {}
+        }, DUCK_TC * 4000);   // after the gain ramp, so it doesn't click
+      } else {
+        nudge();   // resume() + the silent-buffer kick + kickMusic(), inside the unmute gesture
+      }
+    } catch (_) {}
+  }
+
   function setMuted(m) {
     muted = !!m;
     try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch (_) {}
     applyMuteGain();
+    applyMuteState();
     muteListeners.forEach(fn => { try { fn(muted); } catch (_) {} });
     return muted;
   }
@@ -132,9 +157,10 @@
   // ── Context + buses ──────────────────────────────────────
   function init() {
     muted = readMuted();
-    // iPhone: treat the page as media playback so the hardware silent switch
-    // doesn't mute Web Audio. (Safari 16.4+; feature-detected, never throws.)
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
+    // iPhone: 'ambient' MIXES with other apps' audio, so the game never pauses the player's Spotify /
+    // Apple Music ('playback' would). Note: 'ambient' follows the silent switch, so there's no game
+    // sound while the phone is on silent. That's intended. (Safari 16.4+; feature-detected, never throws.)
+    try { if (navigator.audioSession && 'type' in navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch (_) {}
     try {
       const AC = global.AudioContext || global.webkitAudioContext;
       if (!AC) { console.warn('[TanaAudio] Web Audio unavailable — running silent.'); return; }
@@ -160,6 +186,9 @@
       limiter.connect(master);
       musicGain.connect(master);
       master.connect(ctx.destination);
+      // Starting muted: some browsers start a new context running on their own (autoplay allowed).
+      // Keep it suspended; only an unmute (a tap) resumes it.
+      if (muted) { try { const r = ctx.suspend(); if (r && r.catch) r.catch(() => {}); } catch (_) {} }
     } catch (e) {
       ctx = null;
       console.warn('[TanaAudio] init failed — running silent.', e);
@@ -210,7 +239,7 @@
   // Must run synchronously inside a user-gesture handler. Returns the
   // resume() promise (or null).
   function nudge() {
-    if (!ctx) return null;
+    if (!ctx || muted) return null;   // muted: stay suspended, start nothing
     let r = null;
     try {
       r = ctx.resume();
@@ -228,9 +257,10 @@
   function installUnlock() {
     // touchend + click matter on iOS: Safari doesn't treat touchstart /
     // pointerdown as an audio-unlocking gesture, only a completed tap.
+    // While muted these stay armed but do nothing (nudge() returns early).
     const events = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'];
     function unlock() {
-      if (!ctx) return;
+      if (!ctx || muted) return;
       nudge();
       if (ctx.state === 'running') events.forEach(e => global.removeEventListener(e, unlock, true));
     }
@@ -239,7 +269,7 @@
     // first resume() can leave us suspended — the listeners stay armed
     // until state actually reaches 'running'.
     ctx.onstatechange = () => {
-      if (ctx.state === 'running') { events.forEach(e => global.removeEventListener(e, unlock, true)); kickMusic(); }
+      if (ctx.state === 'running' && !muted) { events.forEach(e => global.removeEventListener(e, unlock, true)); kickMusic(); }
     };
   }
 
@@ -251,7 +281,7 @@
           slots.forEach(sl => { if (sl && !sl.el.paused) sl.el.pause(); });   // keep the loop's position; resume on return
           const r = ctx.suspend();
           if (r && r.catch) r.catch(() => {});
-        } else {
+        } else if (!muted) {   // muted: stays suspended
           const r = ctx.resume();
           if (r && r.catch) r.catch(() => {});
           kickMusic();
@@ -437,7 +467,7 @@
   // Called inside user gestures (nudge) and on context-running / visible events.
   function kickMusic() {
     try {
-      if (!ctx || !musicWant) return;
+      if (!ctx || !musicWant || muted) return;   // muted: never start BGM
       if (curSlot < 0) {
         const sl = ensureSlot(0);
         if (!sl) return;
