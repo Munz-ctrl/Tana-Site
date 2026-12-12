@@ -142,11 +142,14 @@
     };
     // Run from the installed home-screen app → gets the gold APP tag on the board.
     if (window.TanaInstall && window.TanaInstall.isStandalone) row.from_app = true;
-    // Signed-in player → tag the run with their account (RLS only accepts their own id), so the
-    // studio PC's PROFILE tab can find their BEST RUN.
+    // Signed-in player → the run is saved under the account: its profile name + user_id (RLS only
+    // accepts their own id). Guests send no user_id, exactly as before.
     try {
       const A = window.TanaAuth;
-      if (A && A.isSignedIn() && A.user && A.user.id) row.user_id = A.user.id;
+      if (A && A.isSignedIn() && A.user && A.user.id) {
+        row.user_id = A.user.id;
+        if (A.profile && A.profile.display_name && !A.profile._fallback) row.name = safeName(A.profile.display_name);
+      }
     } catch (_) {}
     const { data, error } = await client().from(TABLE).insert(row).select('id').single();
     if (error) throw error;
@@ -157,7 +160,7 @@
 
   // Top 10 by score (ties: earliest first). tab = 'weekly' | 'alltime'.
   async function fetchTop(tab) {
-    let q = client().from(TABLE).select('id,name,score,wave,from_app');
+    let q = client().from(TABLE).select('id,name,score,wave,from_app,user_id');
     q = weeklyFilter(q, tab)
       .order('score', { ascending: false })
       .order('created_at', { ascending: true })
@@ -185,7 +188,7 @@
   async function myBest(tab) {
     const ids = myIds();
     if (!ids.length) return null;
-    let q = client().from(TABLE).select('id,name,score,wave,from_app').in('id', ids);
+    let q = client().from(TABLE).select('id,name,score,wave,from_app,user_id').in('id', ids);
     q = weeklyFilter(q, tab).order('score', { ascending: false }).limit(1);
     const { data, error } = await q;
     if (error) throw error;
@@ -251,6 +254,11 @@
   function rowEl(rank, r, mine, isHi, youLabel) {
     const li = el('li', 'tb-row' + (mine ? ' me' : '') + (isHi ? ' hi' : ''));
     const l = el('span', 'tb-l', youLabel ? `#${rank} YOU` : `#${rank} ${String(r.name || 'ANON').toUpperCase()}`);
+    // Saved by a signed-in account (user_id set) → the name in the verified style (assets/nametag.js).
+    if (!youLabel && r.user_id && window.TanaName) {
+      l.textContent = `#${rank} `;
+      l.appendChild(window.TanaName.el(String(r.name || 'ANON').toUpperCase()));
+    }
     if (r.from_app) l.appendChild(el('span', 'tb-app', 'APP'));   // played from the installed app
     if (mine && !youLabel) l.appendChild(el('span', 'tb-you', 'YOU'));
     li.appendChild(l);

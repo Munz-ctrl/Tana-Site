@@ -15,6 +15,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script src="assets/auth.js"></script>   <!-- the ONE Supabase client + accounts (TanaAuth); before leaderboard.js -->
+  <script src="assets/nametag.js"></script>   <!-- drawNameTag() + .name-verified (overhead name, leaderboard) -->
   <script src="assets/audio.js"></script>
   <script src="assets/leaderboard.js"></script>
   <script src="assets/install.js"></script>
@@ -1050,6 +1051,29 @@ try {
   if (storedName) { playerName = storedName; hasStoredName = true; }
   const storedSkin = parseInt(localStorage.getItem('tana-player-skin'), 10);
   if (!isNaN(storedSkin) && storedSkin >= 0 && storedSkin < SKIN_COUNT) playerSkin = storedSkin;
+} catch (_) {}
+// Signed in → the account's profile name + skin win over localStorage (once the session check is
+// done, ≤ 4 s; the run never waits for it). Guests / offline: the localStorage values above.
+function profileVerified() {
+  try {
+    const A = window.TanaAuth, p = A && A.profile;
+    return !!(A && A.isSignedIn() && p && !p._fallback && p.display_name === playerName);
+  } catch (_) { return false; }
+}
+function adoptProfileIdentity() {
+  try {
+    const A = window.TanaAuth, p = A && A.profile;
+    if (!A || !A.isSignedIn() || !p || !p.display_name) return;
+    playerName = p.display_name;
+    hasStoredName = true;
+    if (p.skin >= 0 && p.skin < SKIN_COUNT) playerSkin = p.skin;
+  } catch (_) {}
+}
+try {
+  if (window.TanaAuth) {
+    window.TanaAuth.ready.then(adoptProfileIdentity).catch(() => {});
+    window.TanaAuth.onChange(ev => { if (ev === 'signed_in' || ev === 'profile') adoptProfileIdentity(); });
+  }
 } catch (_) {}
 
 // ─────────────────────────────────────────────────────────
@@ -3484,13 +3508,18 @@ function drawPlayer() {
     ctx.fillRect(sx + 4, sy + PH * 0.35, PW - 8, PH * 0.65);
   }
 
-  ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  roundRect(ctx, sx + PW / 2 - 26, sy - 22, 52, 16, 2);
-  ctx.fill();
-  ctx.fillStyle = '#e94560';
-  ctx.font = '8px "Press Start 2P"';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(playerName, sx + PW / 2, sy - 14);
+  // Overhead name: the shared tag (assets/nametag.js) — gold + check badge when it's the account's name.
+  if (window.drawNameTag) {
+    window.drawNameTag(ctx, sx + PW / 2, sy - 14, playerName, profileVerified(), { color: '#e94560', w: 52 });
+  } else {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    roundRect(ctx, sx + PW / 2 - 26, sy - 22, 52, 16, 2);
+    ctx.fill();
+    ctx.fillStyle = '#e94560';
+    ctx.font = '8px "Press Start 2P"';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(playerName, sx + PW / 2, sy - 14);
+  }
 }
 
 // ─────────────────────────────────────────────────────────
@@ -4564,9 +4593,33 @@ function hideGameOverOverlay() {
   TanaAudio.play('ui_close');
 }
 
-goSubmitBtn.addEventListener('click', () => {
+// Reserved names: a typed name that belongs to an account can't be used by a guest (unless it's
+// the one this browser just signed up with). Empty → ANON; network trouble → allowed (never block).
+async function guestNameReserved(name) {
+  try {
+    const A = window.TanaAuth;
+    if (!name || !A || !A.client) return false;
+    if (name === localStorage.getItem('tana-pending-name')) return false;
+    if (A.isSignedIn() && A.profile && A.profile.display_name === name) return false;
+    return await A.isNameTaken(name);
+  } catch (_) { return false; }
+}
+
+goSubmitBtn.addEventListener('click', async () => {
+  if (goSubmitBtn.disabled) return;
   TanaAudio.play('ui_click');
-  const name = goNameInput.value.trim().replace(/[^a-zA-Z0-9_ ]/g, '').substring(0, 12).toUpperCase() || 'ANON';
+  const typed = goNameInput.value.trim().replace(/[^a-zA-Z0-9_ ]/g, '').substring(0, 12).toUpperCase();
+  const name = typed || 'ANON';
+  if (typed) {
+    const session = goSession;
+    goSubmitBtn.disabled = true;
+    goSubmitStatus.textContent = 'CHECKING NAME...';
+    const taken = await guestNameReserved(typed);
+    if (session !== goSession) return;   // player already left the game-over screen
+    goSubmitBtn.disabled = false;
+    goSubmitStatus.textContent = '';
+    if (taken) { goSubmitStatus.textContent = 'NAME TAKEN · PICK ANOTHER'; goNameInput.focus(); return; }
+  }
   doSubmit(name);
 });
 

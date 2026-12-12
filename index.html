@@ -15,6 +15,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script src="assets/auth.js"></script>   <!-- the ONE Supabase client + accounts (TanaAuth); before leaderboard.js -->
+  <script src="assets/nametag.js"></script>   <!-- drawNameTag() + .name-verified (overhead names, lists) -->
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -962,18 +963,15 @@
   color: #e94560; font-size: 7px; line-height: 1.6; letter-spacing: 1px;
 }
 #entry-msg.ok { color: #4ecca3; }
+#entry-msg.act {                            /* tappable message, e.g. NAME TAKEN · SIGN IN? */
+  min-height: 36px; margin: 2px 0 -6px; display: flex; align-items: center; justify-content: center;
+  cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px;
+}
+#entry-msg.act:hover, #entry-msg.act:focus-visible { color: #ff7a90; outline: none; }
 
-/* Verified name (accounts): teal + a pixel check badge. Used here and on the studio PC's PROFILE tab. */
-.name-verified {
-  display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
-  color: #4ecca3; font-family: 'Press Start 2P', monospace; font-size: 12px; letter-spacing: 2px;
-  text-shadow: 0 0 10px rgba(78,204,163,0.6);
-}
-.name-verified .nv-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.name-verified .nv-badge {
-  flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center;
-  background: #4ecca3; color: #07070f; box-shadow: 0 0 8px rgba(78,204,163,0.6);
-}
+/* Verified names: the look (.name-verified: gold, dark outline, teal check badge) comes from
+   assets/nametag.js; here only the size. */
+.entry-who .name-verified { font-size: 12px; letter-spacing: 2px; }
 
 /* Short landscape (phones on their side): skins on the left, fields + buttons on the right. */
 @media (max-height: 500px) and (min-width: 560px) {
@@ -3296,8 +3294,11 @@ function trackTicketClick(link, source) {
   try {
     if (!_sharedSb) return;
     // supabase-js queries only run once .then() is called — no await, errors swallowed.
+    const row = { link, source, device_id: getDeviceId() };
+    const uid = myUid();
+    if (uid) row.user_id = uid;   // signed in → tagged with the account (guests: no user_id, as before)
     _sharedSb.from('link_clicks')
-      .insert({ link, source, device_id: getDeviceId() })
+      .insert(row)
       .then(() => {}, () => {});
   } catch (_) {}
 }
@@ -3449,7 +3450,10 @@ function fanNoteEl(row, i) {
   note.style.setProperty('--tilt', [-2, 1.5, -1, 2.5, 0.5][i % 5] + 'deg');
   const name = document.createElement('span');
   name.className = 'fan-name';
-  name.textContent = String(row.name || 'ANON').toUpperCase();
+  const who = String(row.name || 'ANON').toUpperCase();
+  // Pinned by a signed-in account (user_id set) → verified style.
+  if (row.user_id && window.TanaName) name.appendChild(window.TanaName.el(who));
+  else name.textContent = who;
   const msg = document.createElement('span');
   msg.textContent = String(row.message || '').toUpperCase();
   note.append(name, msg);
@@ -3464,7 +3468,7 @@ async function fanLoad() {
     if (!_sharedSb) throw new Error('no supabase client');
     const { data, count, error } = await _sharedSb
       .from('fan_messages')
-      .select('id, name, message, created_at', { count: 'exact' })
+      .select('id, name, message, created_at, user_id', { count: 'exact' })
       .eq('hidden', false)
       .order('created_at', { ascending: false })
       .limit(FAN_LIMIT);
@@ -3488,13 +3492,18 @@ async function fanPost() {
   const problem = fanCheck(msg);
   if (problem) { fanShowError(problem); return; }
   if (!_sharedSb) { fanShowError('WALL OFFLINE. TRY AGAIN LATER.'); return; }
-  const name = (String(playerName || '').trim() || 'ANON').slice(0, 16);
+  // Signed in → the note is pinned under the account: its profile name + user_id. Guests: as before.
+  const uid = myUid();
+  const prof = uid && window.TanaAuth.profile;
+  const name = (String((prof && !prof._fallback && prof.display_name) || playerName || '').trim() || 'ANON').slice(0, 16);
   fanBusy = true;
   fanPin.disabled = true;
   fanPin.textContent = '...';
   fanShowError('');
   try {
-    const { error } = await _sharedSb.from('fan_messages').insert({ name, message: msg, device_id: getDeviceId() });
+    const row = { name, message: msg, device_id: getDeviceId() };
+    if (uid) row.user_id = uid;
+    const { error } = await _sharedSb.from('fan_messages').insert(row);
     if (error) throw error;
     fanStartCooldown();
     TanaAudio.play('ui_click');
@@ -3502,7 +3511,7 @@ async function fanPost() {
     fanUpdateCounter();
     // Newest note goes first in the grid = top right.
     if (!fanShown) fanGrid.textContent = '';
-    const note = fanNoteEl({ name, message: msg }, fanTotal || 0);   // keeps the colour rotation going
+    const note = fanNoteEl({ name, message: msg, user_id: uid }, fanTotal || 0);   // keeps the colour rotation going
     note.classList.add('fresh');
     fanGrid.prepend(note);
     fanShown++;
@@ -4294,17 +4303,94 @@ function drawPlayer() {
 
 }
 
+// ─────────────────────────────────────────────────────────
+//  NAME TAGS + VERIFIED ACCOUNTS
+//  Every overhead name goes through drawNameTag() (assets/nametag.js). "Verified" is never taken
+//  from the network: a remote player only gets the gold style when the uid they broadcast has a
+//  profiles row whose display_name is exactly the name they broadcast. Lookups are batched,
+//  cached for the session, and run at most every 2 s; failures just mean "draw as a guest".
+// ─────────────────────────────────────────────────────────
+function drawTag(x, y, name, verified, guestStyle) {
+  if (window.drawNameTag) { window.drawNameTag(ctx, x, y, name, verified, guestStyle); return; }
+  // nametag.js missing: the old guest tag
+  ctx.font = '8px "Press Start 2P"';
+  const w = guestStyle.w != null ? guestStyle.w : Math.max(ctx.measureText(name).width + 12, guestStyle.minW || 32);
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  roundRect(ctx, x - w / 2, y - 8, w, 16, 2);
+  ctx.fill();
+  ctx.fillStyle = guestStyle.color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(name, x, y);
+}
+
+// This browser's account id, or null (guest). Sent as `uid` with our multiplayer payloads.
+function myUid() {
+  try { const A = window.TanaAuth; return A && A.isSignedIn() && A.user ? A.user.id : null; } catch (_) { return null; }
+}
+// Local player: signed in, the profile row was actually read, and we're playing under its name.
+function localVerified() {
+  try {
+    const A = window.TanaAuth, p = A && A.profile;
+    return !!(A && A.isSignedIn() && p && !p._fallback && p.display_name === playerName);
+  } catch (_) { return false; }
+}
+
+const UUID_RE        = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VERIFY_EVERY   = 2000;
+const verifiedNames  = new Map();   // uid → profiles.display_name, or null (no such profile)
+const verifyQueue    = new Set();   // uids waiting for the next batch
+const verifyInFlight = new Set();   // uids in the batch being looked up right now
+let   verifyTimer    = null, verifyLastAt = 0, verifyFails = 0;
+
+function queueVerify(uid) {
+  if (typeof uid !== 'string' || !UUID_RE.test(uid) || verifiedNames.has(uid) || verifyQueue.has(uid) || verifyInFlight.has(uid)) return;
+  verifyQueue.add(uid);
+  if (!verifyTimer) {
+    const backoff = verifyFails ? Math.min(30000, VERIFY_EVERY * 2 ** verifyFails) : VERIFY_EVERY;
+    verifyTimer = setTimeout(runVerify, Math.max(0, verifyLastAt + backoff - Date.now()));
+  }
+}
+async function runVerify() {
+  verifyTimer = null;
+  verifyLastAt = Date.now();
+  const ids = Array.from(verifyQueue).slice(0, 100);
+  ids.forEach(id => { verifyQueue.delete(id); verifyInFlight.add(id); });
+  if (!ids.length) return;
+  try {
+    if (!_sharedSb) throw new Error('no supabase client');
+    const { data, error } = await Promise.race([
+      _sharedSb.from('profiles').select('id, display_name').in('id', ids),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 8000)),
+    ]);
+    if (error) throw error;
+    const found = new Map((data || []).map(r => [r.id, r.display_name]));
+    ids.forEach(id => verifiedNames.set(id, found.get(id) || null));
+    verifyFails = 0;
+  } catch (e) {
+    verifyFails++;
+    if (verifyFails <= 3) console.warn('[TANA.EXE] name check failed (drawn as guests for now):', e);
+    ids.forEach(id => verifyQueue.add(id));   // try again later, with backoff
+  } finally {
+    ids.forEach(id => verifyInFlight.delete(id));
+  }
+  if (verifyQueue.size && !verifyTimer) {
+    const backoff = verifyFails ? Math.min(30000, VERIFY_EVERY * 2 ** verifyFails) : VERIFY_EVERY;
+    verifyTimer = setTimeout(runVerify, backoff);
+  }
+}
+// Gold only if the profile behind their uid carries exactly the name they're showing.
+function remoteVerified(rp, label) {
+  if (!rp || !rp.uid) return false;
+  const n = verifiedNames.get(rp.uid);
+  if (n === undefined) { queueVerify(rp.uid); return false; }
+  return n !== null && n === label;
+}
+
 // Name tag + chat bubble: UI, drawn AFTER the lighting passes (never darkened).
 function drawPlayerUI() {
   const sx = wx(player.x);
   const sy = wy(player.y);
-  ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  roundRect(ctx, sx + PW / 2 - 22, sy - 22, 44, 16, 2);
-  ctx.fill();
-  ctx.fillStyle = '#4ecca3';
-  ctx.font = '8px "Press Start 2P"';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('ME', sx + PW / 2, sy - 14);
+  drawTag(sx + PW / 2, sy - 14, 'ME', localVerified(), { color: '#4ecca3', w: 44 });
   if (player._chat && Date.now() < player._chatExp)
     drawChatBubble(sx + PW / 2, sy, player._chat, player._chatExp);
 }
@@ -4367,16 +4453,7 @@ function drawRemotePlayerUI(rp) {
 
   ctx.globalAlpha = 1;
   const label = String(rp.name || 'ANON').substring(0, 12).toUpperCase();
-  ctx.font = '8px "Press Start 2P"';
-  const tw   = ctx.measureText(label).width;
-  const tagW = Math.max(tw + 12, 32);
-  ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  roundRect(ctx, sx + PW / 2 - tagW / 2, sy - 22, tagW, 16, 2);
-  ctx.fill();
-  ctx.fillStyle = '#4ecca3';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, sx + PW / 2, sy - 14);
+  drawTag(sx + PW / 2, sy - 14, label, remoteVerified(rp, label), { color: '#4ecca3', minW: 32 });
   if (rp._chat && Date.now() < rp._chatExp)
     drawChatBubble(sx + PW / 2, sy, rp._chat, rp._chatExp);
 
@@ -5234,19 +5311,11 @@ setTimeout(resizeGame, 100);
 //  After entry the same DOM comes back over the game as a small overlay: openAuthPanel(tab).
 // ─────────────────────────────────────────────────────────
 
-// Verified account name (teal + pixel check badge). Shared by the entry panel and the PROFILE tab.
-const VERIFIED_SVG = '<svg width="9" height="9" viewBox="0 0 7 7" aria-hidden="true"><path fill="currentColor" d="M6 1h1v1H6zM5 2h1v1H5zM4 3h1v1H4zM3 4h1v1H3zM2 5h1v1H2zM1 4h1v1H1zM0 3h1v1H0z"/></svg>';
+// Verified account name for DOM places (assets/nametag.js: gold + teal check badge). Entry panel, PROFILE tab.
 function verifiedNameEl(name) {
-  const w = document.createElement('span');
-  w.className = 'name-verified';
-  const t = document.createElement('span');
-  t.className = 'nv-text';
-  t.textContent = String(name || '');
-  const b = document.createElement('span');
-  b.className = 'nv-badge';
-  b.title = 'VERIFIED ACCOUNT';
-  b.innerHTML = VERIFIED_SVG;
-  w.append(t, b);
+  if (window.TanaName) return window.TanaName.el(name);
+  const w = document.createElement('span');   // nametag.js missing: plain text
+  w.textContent = String(name || '');
   return w;
 }
 
@@ -5318,10 +5387,20 @@ function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
     if (v !== el.value) el.value = v;
   }));
 
-  function say(text, ok) {
+  // action: optional fn — the message becomes tappable (Enter / Space too) and runs it.
+  let msgAction = null;
+  function say(text, ok, action) {
     msgEl.textContent = text || '';
     msgEl.classList.toggle('ok', !!ok);
+    msgAction = action || null;
+    msgEl.classList.toggle('act', !!msgAction);
+    if (msgAction) { msgEl.setAttribute('role', 'button'); msgEl.tabIndex = 0; }
+    else { msgEl.setAttribute('role', 'status'); msgEl.removeAttribute('tabindex'); }
   }
+  msgEl.addEventListener('click', () => { if (msgAction) msgAction(); });
+  msgEl.addEventListener('keydown', e => {
+    if (msgAction && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); msgAction(); }
+  });
   function rememberTab(t) { try { localStorage.setItem(TAB_KEY, t); } catch (_) {} }
   function savedTab() {
     let t = null;
@@ -5490,7 +5569,32 @@ function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
   }));
 
   // ── GUEST ──
-  fGuest.addEventListener('submit', e => { e.preventDefault(); if (!busy) confirm(); });
+  // Reserved names: accounts win. A typed name that belongs to an account is refused unless it's
+  // this browser's own (the name it just signed up with, or the signed-in account's). Empty → ANON
+  // as always; no client / any network error → straight in (never block play).
+  fGuest.addEventListener('submit', e => {
+    e.preventDefault();
+    if (busy) return;
+    const NAME = cleanName(inp.value);
+    const A = Auth();
+    if (!NAME || !A || !A.client) { confirm(); return; }
+    let mine = false;
+    try { mine = NAME === localStorage.getItem('tana-pending-name'); } catch (_) {}
+    if (A.isSignedIn() && A.profile && A.profile.display_name === NAME) mine = true;
+    if (mine) { confirm(); return; }
+    run(fGuest.querySelector('[type="submit"]'), 'CHECKING...', async () => {
+      if (await A.isNameTaken(NAME)) {   // false on a network error → let them in
+        say('NAME TAKEN · SIGN IN?', false, () => {
+          TanaAudio.play('ui_click');
+          setView('signin');
+          rememberTab('signin');
+          focusFirst();
+        });
+        return;
+      }
+      confirm();
+    });
+  });
 
   // ── SIGN UP ──
   fSignup.addEventListener('submit', e => {
@@ -5737,7 +5841,7 @@ function initMultiplayer() {
           if (!payload || payload.id === playerId) return;
           const existing = remotePlayers.get(payload.id) || {};
           const now = Date.now();
-          const update = { name: payload.name, skin: payload.skin, _lastSeen: now };
+          const update = { name: payload.name, skin: payload.skin, uid: payload.uid || null, _lastSeen: now };   // uid: checked against profiles before any gold name
           if (payload.x != null) {
             const t = existing._interpStart !== undefined ? Math.min(1, (now - existing._interpStart) / 150) : 1;
             update._fromX      = existing._fromX !== undefined ? existing._fromX + (existing._targetX - existing._fromX) * t : (existing.x ?? payload.x);
@@ -5754,7 +5858,7 @@ function initMultiplayer() {
           channel.send({
             type: 'broadcast', event: 'player_snapshot',
             payload: {
-              id: playerId, name: playerName, skin: playerSkin,
+              id: playerId, name: playerName, skin: playerSkin, uid: myUid(),
               x: player.x, y: player.y, facing: player.facing, animFrame: player.animFrame,
             },
           });
@@ -5767,7 +5871,7 @@ function initMultiplayer() {
           const fromX = existing._fromX !== undefined ? existing._fromX + (existing._targetX - existing._fromX) * t : (existing.x ?? payload.x);
           const fromY = existing._fromY !== undefined ? existing._fromY + (existing._targetY - existing._fromY) * t : (existing.y ?? payload.y);
           remotePlayers.set(payload.id, Object.assign(existing, {
-            name: payload.name, skin: payload.skin,
+            name: payload.name, skin: payload.skin, uid: payload.uid || null,
             x: payload.x, y: payload.y,
             facing: payload.facing, animFrame: payload.animFrame,
             _lastSeen: now,
@@ -5786,6 +5890,7 @@ function initMultiplayer() {
           remotePlayers.set(payload.id, Object.assign(existing, {
             ...(payload.name != null && { name: payload.name }),
             ...(payload.skin != null && { skin: payload.skin }),
+            ...(payload.name != null && { uid: payload.uid || null }),   // name + uid always travel together
             x: payload.x, y: payload.y,
             facing: payload.facing, animFrame: payload.animFrame,
             _lastSeen: now,
@@ -5810,7 +5915,7 @@ function initMultiplayer() {
             rp = { _lastSeen: Date.now() };
             remotePlayers.set(payload.id, rp);
             // Unknown sender — re-announce ourselves so they add us and send a snapshot back
-            channel.send({ type: 'broadcast', event: 'player_join', payload: { id: playerId, name: playerName, skin: playerSkin, x: player.x, y: player.y, facing: player.facing, animFrame: player.animFrame } });
+            channel.send({ type: 'broadcast', event: 'player_join', payload: { id: playerId, name: playerName, skin: playerSkin, uid: myUid(), x: player.x, y: player.y, facing: player.facing, animFrame: player.animFrame } });
           }
           rp._chat    = String(payload.text).substring(0, 40);
           rp._chatExp = Date.now() + 5000;
@@ -5825,7 +5930,7 @@ function initMultiplayer() {
           // Re-announce on every (re)connect so rejoining players are visible immediately
           channel.send({
             type: 'broadcast', event: 'player_join',
-            payload: { id: playerId, name: playerName, skin: playerSkin, x: player.x, y: player.y, facing: player.facing, animFrame: player.animFrame },
+            payload: { id: playerId, name: playerName, skin: playerSkin, uid: myUid(), x: player.x, y: player.y, facing: player.facing, animFrame: player.animFrame },
           });
           // Only wire up broadcast machinery once — subscribe fires again on reconnect
           if (_broadcastInterval) return;
@@ -5931,7 +6036,7 @@ function initMultiplayer() {
               _lastBroadcast = { ...state };
               _lastHeartbeat = now;
               _lastActivityTime = now;
-              channel.send({ type: 'broadcast', event: 'player_move', payload: { id: playerId, name: playerName, skin: playerSkin, ...state } });
+              channel.send({ type: 'broadcast', event: 'player_move', payload: { id: playerId, name: playerName, skin: playerSkin, uid: myUid(), ...state } });
             }
             // Periodic snapshot every 5s — re-announces identity + position
             if (now - _lastSnapshot >= 5000) {
@@ -5940,7 +6045,7 @@ function initMultiplayer() {
               channel.send({
                 type: 'broadcast', event: 'player_snapshot',
                 payload: {
-                  id: playerId, name: playerName, skin: playerSkin,
+                  id: playerId, name: playerName, skin: playerSkin, uid: myUid(),
                   x: player.x, y: player.y, facing: player.facing, animFrame: player.animFrame,
                 },
               });
