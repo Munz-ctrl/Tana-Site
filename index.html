@@ -326,26 +326,85 @@
     #fan-counter.full { color: #e94560; }
     #fan-error { display: none; margin-top: 8px; font-size: 7px; color: #e94560; }
 
-    /* ── TV CHANNELS popup (#popup-box.channels) ── */
-    .ch-list { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
-    .ch-row {
-      position: relative; display: flex; align-items: center; gap: 12px;
-      width: 100%; min-height: 48px; padding: 8px 10px 8px 26px;
-      background: rgba(78,204,163,0.04); border: 1px solid #1a2a20;
-      font-family: 'Press Start 2P', monospace; text-align: left; color: #b0b8d0; cursor: pointer;
+    /* ── TV CHANNELS carousel (#popup-box.channels) — big 16:9 card in the middle, neighbours
+          peeking in from the sides, titling underneath. Card positions are set by layoutChannels(). ── */
+    #popup-box.channels { width: min(620px, 94%); padding-top: 20px; }
+    #popup-box.channels #popup-icon { display: none; }
+    #popup-box.channels #popup-title { margin-bottom: 10px; padding-bottom: 8px; }
+    .ch-stage {
+      position: relative; width: 100%;
+      aspect-ratio: 16 / 7.4; max-height: 36vh; min-height: 120px;
+      overflow: hidden; container-type: size;
+      -webkit-user-select: none; user-select: none; touch-action: pan-y;
+    }
+    .ch-card {
+      position: absolute; left: 50%; top: 50%;
+      width: 60%; aspect-ratio: 16 / 9;
+      padding: 0; overflow: hidden;
+      background: #050510; border: 2px solid #1a2a20;
+      font-family: 'Press Start 2P', monospace; color: #b0b8d0; cursor: pointer;
+      transform: translate(-50%, -50%);
+      transition: transform 0.28s ease, opacity 0.28s ease, filter 0.28s ease, border-color 0.2s;
       -webkit-tap-highlight-color: transparent;
     }
-    .ch-row.sel { border-color: #4ecca3; background: rgba(78,204,163,0.1); color: #fff; }
-    .ch-row.sel::before { content: '▶'; position: absolute; left: 9px; font-size: 8px; color: #4ecca3; }
+    /* Card width from the stage's own size: 62% of its width, or less if the stage is short. */
+    @supports (width: 1cqw) { .ch-card { width: min(62cqw, 156cqh); } }
+    .ch-card.jump { transition: none; }
+    .ch-card.sel  { z-index: 2; border-color: #4ecca3; box-shadow: 0 0 22px rgba(78,204,163,0.3); }
+    .ch-card.side { z-index: 1; opacity: 0.6; filter: saturate(0.5) brightness(0.85); }
+    .ch-card.side:hover { opacity: 0.8; }
+    .ch-card.off  { opacity: 0; pointer-events: none; }
+    .ch-card.nope { animation: chNope 0.3s; }
+    .ch-thumb, .ch-fallback, .ch-locked-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .ch-thumb { object-fit: cover; display: block; }
+    .ch-fallback { display: flex; align-items: flex-end; justify-content: center; padding: 0 10px 14%; font-size: 9px; color: #4ecca3; text-align: center;
+                   background: radial-gradient(circle at 50% 40%, #12223a, #050510 75%); }
+    /* CRT feel over the thumbnail: faint scanlines */
+    .ch-card:not(.locked)::after {
+      content: ''; position: absolute; inset: 0; pointer-events: none;
+      background: repeating-linear-gradient(0deg, rgba(0,0,0,0.18) 0 1px, transparent 1px 3px);
+    }
+    .ch-play {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1;
+      width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
+      padding-left: 3px; font-size: 14px; color: #fff;
+      background: rgba(7,7,15,0.7); border: 2px solid #4ecca3; border-radius: 50%;
+      opacity: 0; transition: opacity 0.2s;
+    }
+    .ch-card.sel .ch-play { opacity: 1; }
+    .ch-tag { position: absolute; left: 6px; top: 6px; z-index: 1; font-size: 6px; color: #4ecca3; background: rgba(7,7,15,0.8); padding: 3px 4px; }
+    .ch-card.locked { background: repeating-linear-gradient(45deg, #0b0b18 0 8px, #0e0e1e 8px 16px); border-style: dashed; }
+    .ch-card.locked.sel { border-color: #3a5a50; box-shadow: none; }
+    .ch-locked-art { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 14px; color: #3a4058; }
+    .ch-lock svg { width: 20px; height: 24px; color: #5a6074; image-rendering: pixelated; }
+    .ch-arrow {
+      position: absolute; top: 50%; z-index: 3; transform: translateY(-50%);
+      width: 30px; height: 44px; padding: 0;
+      background: rgba(7,7,15,0.85); border: 1px solid #4ecca3; color: #4ecca3;
+      font-family: 'Press Start 2P', monospace; font-size: 14px; line-height: 1; cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .ch-arrow:hover, .ch-arrow:active { background: rgba(78,204,163,0.2); color: #fff; }
+    /* Arrows sit in the gap between the middle card and the peeking side cards. */
+    .ch-arrow.prev { left: 2px; }
+    .ch-arrow.next { right: 2px; }
+    @supports (width: 1cqw) {
+      .ch-arrow.prev { left:  max(2px, calc(50cqw - min(62cqw, 156cqh) * 0.555 - 15px)); }
+      .ch-arrow.next { right: max(2px, calc(50cqw - min(62cqw, 156cqh) * 0.555 - 15px)); }
+    }
+    .ch-caption { margin-top: 12px; text-align: center; min-height: 40px; }
+    .ch-cap-row { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
     .ch-num { flex: none; font-size: 7px; color: #4ecca3; }
-    .ch-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-    .ch-title { font-size: 9px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .ch-sub { font-size: 6px; color: #7a8298; line-height: 1.6; }
+    .ch-title { font-size: 10px; color: #fff; display: inline-flex; align-items: center; gap: 8px; }
+    .ch-sub { margin-top: 8px; font-size: 6px; color: #7a8298; line-height: 1.6; }
     .ch-new { font-size: 6px; color: #fff; background: #e94560; padding: 3px 5px; box-shadow: 0 0 8px rgba(233,69,96,0.5); }
-    .ch-row.locked .ch-title, .ch-row.locked .ch-num { color: #4a5064; }
-    .ch-row.locked .ch-sub { color: #5a7a70; }
-    .ch-row.nope { animation: chNope 0.3s; }
-    @keyframes chNope { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+    .ch-caption.locked .ch-title { color: #4a5064; }
+    .ch-caption.locked .ch-sub { color: #5a7a70; }
+    .ch-dots { display: flex; justify-content: center; gap: 6px; margin-top: 10px; }
+    .ch-dots span { width: 6px; height: 6px; background: #1f3a30; }
+    .ch-dots span.on { background: #4ecca3; box-shadow: 0 0 6px rgba(78,204,163,0.6); }
+    .ch-hint { margin-top: 10px; text-align: center; font-size: 6px; color: #3f7a66; letter-spacing: 1px; }
+    @keyframes chNope { 25% { margin-left: -4px; } 75% { margin-left: 4px; } }
 
     /* ── WARDROBE panel (#popup-box.wardrobe) — teaser shell, see "WARDROBE" in the script ── */
     #popup-box.wardrobe { width: min(500px, 94%); }
@@ -396,7 +455,9 @@
     #npc-dialog {
       display: none;
       position: absolute; z-index: 25;
-      left: 50%; transform: translateX(-50%);
+      /* Centred with left/right + auto margins, NOT translateX(-50%): the popIn animation sets
+         transform: scale(), which would wipe out a translate and push the box half off-screen. */
+      left: 0; right: 0; margin: 0 auto;
       bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
       width: min(880px, calc(100% - 28px));
       box-sizing: border-box;
@@ -457,7 +518,7 @@
       #npc-dialog {
         left: calc(env(safe-area-inset-left, 0px) + 128px);
         right: calc(env(safe-area-inset-right, 0px) + 96px);
-        transform: none; width: auto;
+        width: auto; margin: 0;
         bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
         gap: 12px; padding: 10px 12px;
       }
@@ -1659,14 +1720,15 @@ const wallPlaqueObj = {
 
 sceneObjects.push(wallPlaqueObj);
 
-// ── WALL CALENDAR — assets/calendar.png (50×78 art, drawn ~1.6×), on the left wall between the
-//    sneaker shelf and the gold record plaque. Wall-mounted like the plaque: low baseY, no collision,
-//    reached from the floor in front of it (interactY). [E] opens TOUR DATES (see SHOW CONFIG).
-//    Tune these with the debug overlay (` backtick): green box = sprite, yellow line = baseY.
-const CALENDAR_X = 170, CALENDAR_Y = 40;    // world top-left
-const CALENDAR_W = 80,  CALENDAR_H = 125;   // drawn size (image smoothing stays off)
-const CALENDAR_BASE_Y     = 200;            // depth-sort line — same as the plaque
-const CALENDAR_INTERACT_Y = 330;            // floor level the player stands on to reach it
+// ── WALL CALENDAR — assets/calendar.png (50×78 art, drawn 1:1 so the pixels stay crisp), hung on the
+//    lit front face of the left wall divider (wall_mid_left, x 480–528), level with the bottom of the
+//    couch next to it. No collision; reached from the floor in front of the divider (interactY).
+//    [E] opens TOUR DATES (see SHOW CONFIG).
+//    Tune these with the debug overlay (?dev=1, then ` backtick): green box = sprite, yellow line = baseY.
+const CALENDAR_X = 479, CALENDAR_Y = 440;   // world top-left (centred on the divider's face)
+const CALENDAR_W = 50,  CALENDAR_H = 78;    // drawn size (image smoothing stays off)
+const CALENDAR_BASE_Y     = 556;            // depth-sort line = the divider's front face (players in front draw over it)
+const CALENDAR_INTERACT_Y = 590;            // floor level the player stands on to reach it
 const calendarImg = loadImg('assets/calendar.png');
 const wallCalendarObj = {
   id: 'wall_calendar',
@@ -2422,84 +2484,207 @@ function closeTV() {
 document.getElementById('tv-close-btn').addEventListener('click', closeTV);
 
 // ─────────────────────────────────────────────────────────
-//  TV CHANNELS popup — [E] at the TV opens this first (rows from TV_CHANNELS in the config).
-//  Up/Down (or W/S) or hover to choose, E / Enter to play, tap a row to play it.
-//  The pick goes to openTV(videoId) unchanged. The disk channel stays ??? until hasDisk();
-//  while the disk is pending (INSERT DISK on the TV prompt) it is pre-selected.
+//  TV CHANNELS carousel — [E] at the TV opens this first (cards from TV_CHANNELS in the config).
+//  One big 16:9 card in the middle (the video's YouTube thumbnail) with the channel's title under it;
+//  the neighbours peek in, dimmed, from the left and right and slide to the middle when chosen.
+//  Choose: ‹ › arrows, ←/→ or A/D, swipe, or tap a side card. Play: E / Enter, or tap the middle card.
+//  The pick goes to openTV(videoId) unchanged. The disk channel stays a locked ??? card until
+//  hasDisk(); while the disk is pending (INSERT DISK on the TV prompt) it is pre-selected.
 // ─────────────────────────────────────────────────────────
 let chSel = 0;
-let chRows = [];
+let chCards = [];        // the carousel cards, one per TV_CHANNELS row
+let chCaption = null;    // { num, title, sub } — the titling under the middle card
+let chDots = [];
+let chSwipeAt = 0;       // time of the last swipe, so its trailing click doesn't also pick
 
 function isChannelsOpen() { return popupOpen && popupBox.classList.contains('channels'); }
 function channelLocked(ch) { return !!ch.disk && !hasDisk(); }
 function channelVideoId(ch) { return ch.disk ? SECRET_VIDEO_ID : ch.youtubeId; }
+function channelTitle(ch) { return channelLocked(ch) ? (ch.lockedTitle || '???') : ch.title; }
+// Disk channel: same INSERT DISK wording as the TV prompt while the disk is waiting to be played.
+function channelSubtitle(ch) {
+  if (channelLocked(ch)) return ch.lockedSubtitle || '';
+  return ch.disk && diskPending() ? 'INSERT DISK' : ch.subtitle;
+}
+
+// Shortest way round from the selection to card i: 0 = middle, -1 = left, +1 = right, else hidden.
+function chOffset(i) {
+  const n = TV_CHANNELS.length;
+  let d = ((i - chSel) % n + n) % n;
+  if (d > n / 2) d -= n;
+  return d;
+}
+
+function layoutChannels() {
+  chCards.forEach((card, i) => {
+    const d = chOffset(i);
+    // A card wrapping round (e.g. left → right) jumps instead of sliding across the middle.
+    if (card._d !== undefined && Math.abs(d - card._d) > 1) {
+      card.classList.add('jump');
+      void card.offsetWidth;
+    }
+    card._d = d;
+    card.style.transform = `translate(calc(-50% + ${d * 92}%), -50%) scale(${d ? 0.62 : 1})`;
+    card.classList.toggle('sel', d === 0);
+    card.classList.toggle('side', Math.abs(d) === 1);
+    card.classList.toggle('off', Math.abs(d) > 1);
+    card.tabIndex = d === 0 ? 0 : -1;
+    if (card.classList.contains('jump')) { void card.offsetWidth; card.classList.remove('jump'); }
+  });
+  const ch = TV_CHANNELS[chSel];
+  if (chCaption && ch) {
+    chCaption.num.textContent = 'CH ' + (chSel + 1);
+    chCaption.title.textContent = channelTitle(ch);
+    if (ch.isNew && !channelLocked(ch)) {
+      const badge = document.createElement('span');
+      badge.className = 'ch-new';
+      badge.textContent = 'NEW';
+      chCaption.title.appendChild(badge);
+    }
+    chCaption.sub.textContent = channelSubtitle(ch);
+    chCaption.wrap.classList.toggle('locked', channelLocked(ch));
+  }
+  chDots.forEach((dot, i) => dot.classList.toggle('on', i === chSel));
+}
 
 function setChannelSel(i) {
   chSel = (i + TV_CHANNELS.length) % TV_CHANNELS.length;
-  chRows.forEach((r, j) => r.classList.toggle('sel', j === chSel));
+  layoutChannels();
+}
+function stepChannel(dir) {
+  if (TV_CHANNELS.length < 2) return;
+  TanaAudio.play('ui_click');
+  setChannelSel(chSel + dir);
+}
+
+function channelCard(ch, i) {
+  const locked = channelLocked(ch);
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'ch-card' + (locked ? ' locked' : '');
+  card.setAttribute('aria-label', `CH ${i + 1} ${channelTitle(ch)}`);
+  if (locked) {
+    const art = document.createElement('span');
+    art.className = 'ch-locked-art';
+    const lock = document.createElement('span');
+    lock.className = 'ch-lock';
+    lock.innerHTML = LOCK_SVG;
+    const qq = document.createElement('span');
+    qq.textContent = ch.lockedTitle || '???';
+    art.append(lock, qq);
+    card.appendChild(art);
+  } else {
+    // Fallback first (title on dark), the thumbnail on top; if the image fails it is removed.
+    const fb = document.createElement('span');
+    fb.className = 'ch-fallback';
+    fb.textContent = ch.title;
+    const img = document.createElement('img');
+    img.className = 'ch-thumb';
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.addEventListener('error', () => img.remove(), { once: true });
+    img.src = `https://i.ytimg.com/vi/${channelVideoId(ch)}/mqdefault.jpg`;   // 320×180, always exists
+    const play = document.createElement('span');
+    play.className = 'ch-play';
+    play.textContent = '▶';
+    card.append(fb, img, play);
+  }
+  const tag = document.createElement('span');
+  tag.className = 'ch-tag';
+  tag.textContent = 'CH ' + (i + 1);
+  card.appendChild(tag);
+  card.addEventListener('click', () => {
+    if (Date.now() - chSwipeAt < 400) return;               // that was a swipe, not a tap
+    if (chOffset(i) === 0) playChannel();                    // middle card: play it
+    else { TanaAudio.play('ui_click'); setChannelSel(i); }  // side card: bring it to the middle
+  });
+  return card;
+}
+
+function chArrow(dir) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'ch-arrow ' + (dir < 0 ? 'prev' : 'next');
+  b.setAttribute('aria-label', dir < 0 ? 'Previous channel' : 'Next channel');
+  b.textContent = dir < 0 ? '‹' : '›';
+  b.addEventListener('click', e => { e.stopPropagation(); stepChannel(dir); });
+  return b;
 }
 
 function openChannels() {
   resetPopupExtras();
   popupBox.classList.add('channels');
-  popupIcon.textContent  = '📺';
+  popupIcon.textContent  = '';
   popupTitle.textContent = 'CHANNELS';
   emailWrap.style.display = 'none';
   popupBody.textContent  = '';
-  const list = document.createElement('div');
-  list.className = 'ch-list';
-  chRows = TV_CHANNELS.map((ch, i) => {
-    const locked = channelLocked(ch);
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'ch-row' + (locked ? ' locked' : '');
-    const num = document.createElement('span');
-    num.className = 'ch-num';
-    num.textContent = 'CH ' + (i + 1);
-    const info = document.createElement('span');
-    info.className = 'ch-info';
-    const title = document.createElement('span');
-    title.className = 'ch-title';
-    title.textContent = locked ? (ch.lockedTitle || '???') : ch.title;
-    if (ch.isNew && !locked) {
-      const badge = document.createElement('span');
-      badge.className = 'ch-new';
-      badge.textContent = 'NEW';
-      title.appendChild(badge);
-    }
-    const sub = document.createElement('span');
-    sub.className = 'ch-sub';
-    // Disk channel: same INSERT DISK wording as the TV prompt while the disk is waiting to be played.
-    sub.textContent = locked ? (ch.lockedSubtitle || '') : (ch.disk && diskPending() ? 'INSERT DISK' : ch.subtitle);
-    info.append(title, sub);
-    row.append(num, info);
-    row.addEventListener('mouseenter', () => setChannelSel(i));
-    row.addEventListener('click', () => { setChannelSel(i); playChannel(); });   // a tap picks + plays
-    list.appendChild(row);
-    return row;
-  });
-  popupBody.appendChild(list);
+
+  const stage = document.createElement('div');
+  stage.className = 'ch-stage';
+  chCards = TV_CHANNELS.map((ch, i) => channelCard(ch, i));
+  stage.append(...chCards, chArrow(-1), chArrow(1));
+  // Swipe left/right on phones.
+  let sx = null, sy = null;
+  stage.addEventListener('touchstart', e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; }, { passive: true });
+  stage.addEventListener('touchend', e => {
+    if (sx === null) return;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    sx = sy = null;
+    if (Math.abs(dx) > 35 && Math.abs(dx) > Math.abs(dy)) { chSwipeAt = Date.now(); stepChannel(dx < 0 ? 1 : -1); }
+  }, { passive: true });
+
+  const caption = document.createElement('div');
+  caption.className = 'ch-caption';
+  const row = document.createElement('div');
+  row.className = 'ch-cap-row';
+  const num = document.createElement('span');
+  num.className = 'ch-num';
+  const title = document.createElement('span');
+  title.className = 'ch-title';
+  row.append(num, title);
+  const sub = document.createElement('div');
+  sub.className = 'ch-sub';
+  caption.append(row, sub);
+  chCaption = { wrap: caption, num, title, sub };
+
+  const dots = document.createElement('div');
+  dots.className = 'ch-dots';
+  chDots = TV_CHANNELS.map(() => { const d = document.createElement('span'); dots.appendChild(d); return d; });
+
+  const hint = document.createElement('div');
+  hint.className = 'ch-hint';
+  hint.textContent = matchMedia('(hover: none) and (pointer: coarse)').matches
+    ? 'SWIPE OR TAP ‹ › · TAP THE SCREEN TO PLAY'
+    : '← → CHOOSE · E PLAY';
+
+  popupBody.append(stage, caption, dots, hint);
+
   // Default: the waiting disk, else the first NEW channel, else CH 1.
   let def = diskPending() ? TV_CHANNELS.findIndex(c => c.disk) : -1;
   if (def < 0) def = TV_CHANNELS.findIndex(c => c.isNew && !channelLocked(c));
-  setChannelSel(def < 0 ? 0 : def);
+  chSel = def < 0 ? 0 : def;
+  chCards.forEach(c => { c._d = undefined; c.classList.add('jump'); });   // no slide on open
+  layoutChannels();
+  void stage.offsetWidth;
+  chCards.forEach(c => c.classList.remove('jump'));
+
   popupOverlay.classList.add('active');
   popupOpen = true;
   TanaAudio.play('ui_open');
 }
 
-// Play the highlighted channel. Runs inside the key press / tap, so the new-tab fallback is allowed.
+// Play the middle channel. Runs inside the key press / tap, so the new-tab fallback is allowed.
 function playChannel() {
   const ch = TV_CHANNELS[chSel];
   if (!ch) return;
   if (channelLocked(ch)) {
     TanaAudio.play('ui_click');
-    const row = chRows[chSel];
-    row.classList.remove('nope'); void row.offsetWidth; row.classList.add('nope');   // little shake
+    const card = chCards[chSel];
+    if (card) { card.classList.remove('nope'); void card.offsetWidth; card.classList.add('nope'); }   // little shake
     return;
   }
   const id = channelVideoId(ch);
-  // Close the list without its own close sound (the overlay plays ui_open next).
+  // Close the carousel without its own close sound (the overlay plays ui_open next).
   popupOverlay.classList.remove('active');
   popupOpen = false;
   if (ch.noEmbed) openExternalLink({ url: `https://www.youtube.com/watch?v=${id}`, label: ch.title });
@@ -2511,8 +2696,8 @@ window.addEventListener('keydown', e => {
   const t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
   const k = e.key;
-  if (k === 'ArrowUp'   || k === 'w' || k === 'W') { e.preventDefault(); setChannelSel(chSel - 1); }
-  if (k === 'ArrowDown' || k === 's' || k === 'S') { e.preventDefault(); setChannelSel(chSel + 1); }
+  if (k === 'ArrowLeft'  || k === 'a' || k === 'A') { e.preventDefault(); stepChannel(-1); }
+  if (k === 'ArrowRight' || k === 'd' || k === 'D') { e.preventDefault(); stepChannel(1); }
   if (k === 'Enter' && !e.repeat) { e.preventDefault(); playChannel(); }
 });
 
