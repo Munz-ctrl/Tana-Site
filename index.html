@@ -264,6 +264,85 @@
     .tour-soon { color: #5a6378; border: 2px dashed #2a3040; }
     .tour-empty { text-align: center; color: #f9c74f; padding: 10px 0; }
 
+    /* ── CHRIS DIALOGUE BOX — bottom of the screen: text + choices on the left,
+          framed portrait + CHRIS name plate on the right. Below popups (30). ── */
+    #npc-dialog {
+      display: none;
+      position: absolute; z-index: 25;
+      left: 50%; transform: translateX(-50%);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+      width: min(880px, calc(100% - 28px));
+      box-sizing: border-box;
+      gap: 18px; padding: 16px 18px;
+      background: #07070f;
+      border: 4px solid #ecbc4a;
+      box-shadow: inset 0 0 0 3px #3a2a08, 0 6px 0 rgba(0,0,0,0.45);   /* inner darker line */
+      font-family: 'Press Start 2P', monospace;
+      -webkit-user-select: none; user-select: none;
+    }
+    #npc-dialog.open { display: flex; animation: popIn 0.12s ease forwards; }
+    .dlg-main { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; }
+    #dlg-text { font-size: 11px; line-height: 2; color: #ece6d6; min-height: 4em; }
+    #dlg-text .dlg-name  { color: #4ecca3; }
+    #dlg-text .dlg-ghost { visibility: hidden; }   /* untyped rest of the line: keeps wrapping stable while typing */
+    #dlg-more {
+      align-self: flex-end; visibility: hidden;
+      color: #ecbc4a; font-size: 9px;
+      animation: dlgBlink 0.8s steps(2, start) infinite;
+    }
+    #npc-dialog.more #dlg-more { visibility: visible; }
+    @keyframes dlgBlink { to { opacity: 0; } }
+    #dlg-choices { display: none; margin-top: 8px; }
+    #npc-dialog.choosing #dlg-choices { display: block; }
+    .dlg-choice {
+      position: relative; display: flex; align-items: center; gap: 10px;
+      width: 100%; min-height: 36px; padding: 6px 8px 6px 30px;
+      background: none; border: none; text-align: left; cursor: pointer;
+      font-family: inherit; font-size: 10px; color: #ece6d6;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .dlg-choice.sel { color: #ecbc4a; background: rgba(236,188,74,0.08); }
+    .dlg-choice.sel::before {
+      content: '▶'; position: absolute; left: 9px; font-size: 9px; color: #ecbc4a;
+      animation: dlgNudge 0.6s ease-in-out infinite alternate;
+    }
+    @keyframes dlgNudge { to { transform: translateX(3px); } }
+    .dlg-choice.locked, .dlg-choice.locked.sel { color: #545a6c; }
+    .dlg-choice.locked.sel::before { color: #8a7a4a; }
+    .dlg-lock { display: inline-flex; align-items: center; gap: 6px; font-size: 7px; color: #6a7084; }
+    .dlg-lock svg { image-rendering: pixelated; }
+    .dlg-side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    #dlg-portrait {
+      width: 120px; height: 120px;   /* 160px crop drawn at 0.75 → each art pixel stays an even 3px */
+      border: 4px solid #ecbc4a;
+      box-shadow: inset 0 0 0 3px #3a2a08;
+      background: radial-gradient(circle at 50% 35%, #2a2a4a, #10101e 75%);
+      image-rendering: pixelated; image-rendering: crisp-edges;
+    }
+    .dlg-plate {
+      padding: 6px 12px;
+      background: #07070f; border: 3px solid #ecbc4a; box-shadow: inset 0 0 0 2px #3a2a08;
+      color: #ecbc4a; font-size: 9px; letter-spacing: 2px;
+    }
+    /* Touch: sit between the joystick (bottom-left) and the [E] button (bottom-right) so both stay
+       usable, smaller portrait, choices in a 2×2 grid so the box stays short in landscape. */
+    @media (hover: none) and (pointer: coarse) {
+      #npc-dialog {
+        left: calc(env(safe-area-inset-left, 0px) + 128px);
+        right: calc(env(safe-area-inset-right, 0px) + 96px);
+        transform: none; width: auto;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+        gap: 12px; padding: 10px 12px;
+      }
+      #dlg-text { font-size: 9px; min-height: 3.6em; }
+      #npc-dialog.choosing #dlg-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
+      .dlg-choice { min-height: 44px; font-size: 8px; padding-left: 24px; }
+      .dlg-choice.sel::before { left: 6px; font-size: 8px; }
+      .dlg-lock span { display: none; }   /* lock icon only — no room for the word */
+      #dlg-portrait { width: 80px; height: 80px; }   /* 0.5 → even 2px art pixels */
+      .dlg-plate { font-size: 7px; padding: 5px 8px; }
+    }
+
     /* email form */
     #email-wrap { margin-top: 14px; }
     .form-input {
@@ -781,6 +860,19 @@
     <div id="tv-btns">
       <button id="tv-close-btn">✕  CLOSE</button>
       <button id="tv-switch-btn" hidden>💾 DISK</button>
+    </div>
+  </div>
+
+  <!-- Chris dialogue box (see "CHRIS — DIALOGUE BOX" in the script) -->
+  <div id="npc-dialog" role="dialog" aria-label="Chris">
+    <div class="dlg-main">
+      <div id="dlg-text" aria-live="polite"></div>
+      <div id="dlg-more">▼</div>
+      <div id="dlg-choices"></div>
+    </div>
+    <div class="dlg-side">
+      <canvas id="dlg-portrait" width="160" height="160"></canvas>
+      <div class="dlg-plate">CHRIS</div>
     </div>
   </div>
 
@@ -1662,16 +1754,8 @@ const npcs = [
     baseY: 480 + PH,
     img: chrisSpriteImg,
     label: 'CHRIS SKYLARK',
-    action: 'npc-talk',
-    phrases: [
-      'Whats your favorite song on #me?',
-      'Glad you made it !',
-      'CHECK THE STUDIO. SOMETHING NEW IS IN THERE.',
-      'Go bump that new TANA !!!',
-      'NEW ALBUM OUT NOW!',
-      'OUR YEAR.',
-      "Bang!"
-    ],
+    action: 'chris-dialog',   // [E] opens the dialogue box (his lines live in TALK_LINES)
+    phrases: null,
     _idleFrame: 0
   },
 
@@ -2225,6 +2309,7 @@ iBtn.addEventListener('touchcancel', () => iBtn.classList.remove('pressed'));
 
 function tryInteract() {
   if (roomTransitioning) return;
+  if (chrisDlg.open) { advanceChrisDialog(); return; }   // E / mobile [E]: skip typing, continue, or pick
   if (popupOpen) { closePopup(); return; }
   if (tvOpen)    { closeTV();    return; }
   const obj = getNearbyObject();
@@ -2236,11 +2321,7 @@ function tryInteract() {
   if (obj.action === 'scoreboard')    openScoreboard();
   if (obj.action === 'external-link') openExternalLink(obj);
   if (obj.action === 'room-exit')     startRoomTransition();
-  if (obj.action === 'npc-talk') {
-    const phrase = obj.phrases[Math.floor(Math.random() * obj.phrases.length)];
-    obj._chat    = phrase;
-    obj._chatExp = Date.now() + 5000;
-  }
+  if (obj.action === 'chris-dialog')  openChrisDialog(obj);
 }
 
 // ─────────────────────────────────────────────────────────
@@ -2429,6 +2510,228 @@ window.openTourDates  = openTourDates;
 window.openTicketLink = openTicketLink;
 
 // ─────────────────────────────────────────────────────────
+//  CHRIS — DIALOGUE BOX (Stardew-style: typed text, then choices)
+//
+//  [E] near Chris opens it. The greeting types out letter by letter (E skips), then:
+//    BUY TICKETS     → TICKET_URL in a new tab (counted as source 'chris'); TOUR DATES popup if it's ''
+//    UPGRADE SKILLS  → locked: a "soon" line, then back to the choices
+//    TALK            → one random TALK_LINES line, E to continue, back to the choices
+//    LATER           → close
+//  Up/Down or W/S move the arrow, E or Enter picks, tap a choice on mobile. Esc, LATER or walking
+//  away (joystick) closes it. Player movement is frozen while it is open (see update()).
+// ─────────────────────────────────────────────────────────
+const TALK_LINES = [
+  'TAP INTO THE CALENDAR BY THE GOLD RECORD FOR SHOW DATES AND LOCATIONS.',
+  "GRAB A GUN AND GO CLEAR THE BLOCK. EXIT'S AT THE BOTTOM.",
+  'PIN SOMETHING ON THE FAN WALL. TANA READS THAT.',
+  'CHECK THE TV. NEW CHANNEL JUST DROPPED.',
+  // his old speech-bubble phrases (shown in caps in the box)
+  'Whats your favorite song on #me?',
+  'Glad you made it !',
+  'CHECK THE STUDIO. SOMETHING NEW IS IN THERE.',
+  'Go bump that new TANA !!!',
+  'NEW ALBUM OUT NOW!',
+  'OUR YEAR.',
+  'Bang!',
+];
+const SKILLS_LOCKED_LINE = 'SOON. KEEP STACKING POINTS.';
+const DLG_TYPE_MS = 22;        // ms per typed letter (fast)
+const DLG_CHOICES = [
+  { id: 'tickets', label: 'BUY TICKETS' },
+  { id: 'skills',  label: 'UPGRADE SKILLS', locked: true },
+  { id: 'talk',    label: 'TALK' },
+  { id: 'later',   label: 'LATER' },
+];
+// Front idle frame of chrissprite.webp is (0,0)–(256,256); this square is his head and shoulders.
+const DLG_PORTRAIT_CROP = { x: 48, y: 4, s: 160 };
+
+const chrisDlg = {
+  open: false,
+  mode: '',        // 'typing' | 'choices' | 'message'
+  next: '',        // what 'typing' becomes when done: 'choices' | 'message'
+  segs: [],        // [{ text, cls, vis, ghost }]
+  total: 0, shown: 0,
+  timer: null,
+  sel: 0,
+  npc: null,
+  openedAt: 0,
+  lastTalk: -1,
+};
+const dlgEl       = document.getElementById('npc-dialog');
+const dlgText     = document.getElementById('dlg-text');
+const dlgChoices  = document.getElementById('dlg-choices');
+const dlgPortrait = document.getElementById('dlg-portrait');
+
+const LOCK_SVG = '<svg width="10" height="12" viewBox="0 0 5 6" aria-hidden="true"><path fill="currentColor" d="M1 0h3v1H1zM0 1h1v2H0zM4 1h1v2H4zM0 3h5v3H0z"/><path fill="#07070f" d="M2 4h1v1H2z"/></svg>';
+
+// Choice buttons (built once).
+const dlgChoiceEls = DLG_CHOICES.map((c, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'dlg-choice' + (c.locked ? ' locked' : '');
+  b.textContent = c.label;
+  if (c.locked) {
+    const lock = document.createElement('span');
+    lock.className = 'dlg-lock';
+    lock.innerHTML = LOCK_SVG + '<span>LOCKED</span>';
+    b.appendChild(lock);
+  }
+  b.addEventListener('mouseenter', () => { if (chrisDlg.mode === 'choices') setDlgSel(i); });
+  // click = a real tap/click, so window.open() for BUY TICKETS stays inside the user gesture (iOS)
+  b.addEventListener('click', e => { e.stopPropagation(); if (chrisDlg.mode === 'choices') { setDlgSel(i); pickDlgChoice(); } });
+  dlgChoices.appendChild(b);
+  return b;
+});
+// Tapping the text area skips the typing / continues (mobile has no E key besides the [E] button).
+dlgEl.querySelector('.dlg-main').addEventListener('click', () => { if (chrisDlg.mode !== 'choices') advanceChrisDialog(); });
+
+function setDlgSel(i) {
+  chrisDlg.sel = (i + DLG_CHOICES.length) % DLG_CHOICES.length;
+  dlgChoiceEls.forEach((b, j) => b.classList.toggle('sel', j === chrisDlg.sel));
+}
+
+function drawDlgPortrait() {
+  const c = dlgPortrait.getContext('2d');
+  c.clearRect(0, 0, dlgPortrait.width, dlgPortrait.height);
+  c.imageSmoothingEnabled = false;
+  if (!chrisSpriteImg.complete || !chrisSpriteImg.naturalWidth) return;
+  const p = DLG_PORTRAIT_CROP;
+  c.drawImage(chrisSpriteImg, p.x, p.y, p.s, p.s, 0, 0, dlgPortrait.width, dlgPortrait.height);
+}
+
+function greetingSegs() {
+  const name = String(playerName || 'ANON').toUpperCase();
+  return [{ text: "WHAT'S GOOD " }, { text: name, cls: 'dlg-name' }, { text: '? WHAT BRINGS YOU BY?' }];
+}
+
+// Type out `segs` ([{ text, cls? }]); when done go to `next` ('choices' or 'message').
+function dlgSay(segs, next, instant) {
+  clearInterval(chrisDlg.timer);
+  chrisDlg.timer = null;
+  dlgText.textContent = '';
+  chrisDlg.segs = segs.map(s => {
+    const vis = document.createElement('span'), ghost = document.createElement('span');
+    if (s.cls) vis.className = s.cls;
+    ghost.className = 'dlg-ghost' + (s.cls ? ' ' + s.cls : '');
+    dlgText.append(vis, ghost);
+    return { text: s.text, vis, ghost };
+  });
+  chrisDlg.total = chrisDlg.segs.reduce((n, s) => n + s.text.length, 0);
+  chrisDlg.shown = 0;
+  chrisDlg.next  = next;
+  chrisDlg.mode  = 'typing';
+  dlgEl.classList.remove('choosing', 'more');
+  if (instant) { finishDlgTyping(); return; }
+  renderDlgText();
+  chrisDlg.timer = setInterval(() => {
+    chrisDlg.shown++;
+    renderDlgText();
+    const ch = dlgCharAt(chrisDlg.shown - 1);
+    if (ch && ch !== ' ') TanaAudio.play('score_tick');   // soft blip (its own 60 ms min gap thins it out)
+    if (chrisDlg.shown >= chrisDlg.total) finishDlgTyping();
+  }, DLG_TYPE_MS);
+}
+
+function dlgCharAt(i) {
+  for (const s of chrisDlg.segs) { if (i < s.text.length) return s.text[i]; i -= s.text.length; }
+  return '';
+}
+
+function renderDlgText() {
+  let n = chrisDlg.shown;
+  for (const s of chrisDlg.segs) {
+    const k = Math.max(0, Math.min(s.text.length, n));
+    s.vis.textContent   = s.text.slice(0, k);
+    s.ghost.textContent = s.text.slice(k);
+    n -= s.text.length;
+  }
+}
+
+function finishDlgTyping() {
+  clearInterval(chrisDlg.timer);
+  chrisDlg.timer = null;
+  chrisDlg.shown = chrisDlg.total;
+  renderDlgText();
+  chrisDlg.mode = chrisDlg.next;
+  if (chrisDlg.mode === 'choices') { dlgEl.classList.add('choosing'); setDlgSel(chrisDlg.sel); }
+  else dlgEl.classList.add('more');   // ▼ — E to continue
+}
+
+function showDlgChoices() { dlgSay(greetingSegs(), 'choices', true); }
+
+function openChrisDialog(npc) {
+  if (chrisDlg.open) return;
+  chrisDlg.open = true;
+  chrisDlg.npc = npc;
+  chrisDlg.sel = 0;
+  chrisDlg.openedAt = Date.now();
+  drawDlgPortrait();
+  dlgEl.classList.add('open');
+  TanaAudio.play('ui_open');
+  dlgSay(greetingSegs(), 'choices');
+}
+
+function closeChrisDialog(silent) {
+  if (!chrisDlg.open) return;
+  clearInterval(chrisDlg.timer);
+  chrisDlg.timer = null;
+  chrisDlg.open = false;
+  chrisDlg.mode = '';
+  dlgEl.classList.remove('open', 'choosing', 'more');
+  if (!silent) TanaAudio.play('ui_close');
+}
+
+// E / Enter / mobile [E] / tap on the text.
+function advanceChrisDialog() {
+  if (!chrisDlg.open || Date.now() - chrisDlg.openedAt < 150) return;   // the E that opened it (or key repeat)
+  if (chrisDlg.mode === 'typing')  { finishDlgTyping(); return; }
+  if (chrisDlg.mode === 'message') { showDlgChoices(); return; }
+  if (chrisDlg.mode === 'choices') pickDlgChoice();
+}
+
+function pickDlgChoice() {
+  const choice = DLG_CHOICES[chrisDlg.sel];
+  if (!choice) return;
+  TanaAudio.play('ui_click');
+  if (choice.id === 'tickets') {
+    closeChrisDialog(true);
+    if (TICKET_URL) openTicketLink(TICKET_URL, 'chris');   // same gesture → iOS-safe; counted in link_clicks
+    else openTourDates();
+  } else if (choice.id === 'skills') {
+    dlgSay([{ text: SKILLS_LOCKED_LINE }], 'message');
+  } else if (choice.id === 'talk') {
+    let i = Math.floor(Math.random() * TALK_LINES.length);
+    if (TALK_LINES.length > 1 && i === chrisDlg.lastTalk) i = (i + 1) % TALK_LINES.length;   // no instant repeat
+    chrisDlg.lastTalk = i;
+    dlgSay([{ text: TALK_LINES[i].toUpperCase() }], 'message');
+  } else {
+    closeChrisDialog();
+  }
+}
+
+// Called from update() every frame while open (movement is frozen): walking away closes it —
+// pushing the joystick, or the player somehow ending up out of Chris's range.
+function watchChrisDialog() {
+  if (joy.active && Math.hypot(joy.dx, joy.dy) > 0.6) { closeChrisDialog(); return; }
+  const npc = chrisDlg.npc;
+  if (!npc) return;
+  const d = Math.hypot((player.x + PW / 2) - (npc.x + npc.w / 2), (player.y + FEET_OY + FEET_H / 2) - npc.baseY);
+  if (d > INTERACT_RANGE * 1.25) closeChrisDialog();
+}
+
+window.addEventListener('keydown', e => {
+  if (!chrisDlg.open || chatOpen) return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+  const k = e.key;
+  if (k === 'Escape') { closeChrisDialog(); return; }
+  if (k === 'Enter') { e.preventDefault(); if (!e.repeat) advanceChrisDialog(); return; }
+  if (chrisDlg.mode !== 'choices') return;
+  if (k === 'ArrowUp'   || k === 'w' || k === 'W') { e.preventDefault(); setDlgSel(chrisDlg.sel - 1); }
+  if (k === 'ArrowDown' || k === 's' || k === 'S') { e.preventDefault(); setDlgSel(chrisDlg.sel + 1); }
+});
+
+// ─────────────────────────────────────────────────────────
 //  SCOREBOARD — Zombie Street leaderboard popup (assets/leaderboard.js).
 //  Same board as the game-over screen: WEEKLY | ALL TIME, the player's own
 //  rows highlighted, and their best placed on an 11th row if outside the top 10.
@@ -2457,6 +2760,7 @@ function openScoreboard() {
 function update(dt = 1) {
 
   if (nameScreenOpen || popupOpen || chatOpen || tvOpen || roomTransitioning) return;
+  if (chrisDlg.open) { watchChrisDialog(); return; }   // player frozen while talking to Chris
 
   let vx = 0, vy = 0;
 
@@ -2807,6 +3111,9 @@ function drawNPCUI(npc) {
     ctx.fillText(npc.label, sx + npc.w / 2, sy - 14);
   }
 
+  // Chris's "talk to me" marker above his name tag (hidden while his dialogue box is open).
+  if (npc.id === 'chris' && !chrisDlg.open) drawNpcMarker(sx + npc.w / 2, sy - 27);
+
   if (npc._chat && Date.now() < npc._chatExp) {
     const HOLD = 2000, RISE = 3000;
     const remaining = npc._chatExp - Date.now();
@@ -2839,6 +3146,26 @@ function drawNPCUI(npc) {
     ctx.fillText(npc._chat, bx + bw / 2, by + bh / 2);
     ctx.restore();
   }
+}
+
+// Floating gold marker: a ring with a dot inside over a small down arrow, bobbing gently.
+// (cx, tipY) = screen point the arrow tip hovers at (± the bob). UI pass → unlit, like the name tags.
+function drawNpcMarker(cx, tipY) {
+  const bob = Math.sin(Date.now() / 450) * 2.5;   // ~2.8 s cycle, 2.5 px
+  const y = tipY + bob;
+  const r = 5.5, ringCY = y - 6 - r - 1;          // arrow is 6px tall, 1px gap, then the ring
+  ctx.save();
+  ctx.lineJoin = 'round';
+  // dark outline first so it reads on any background
+  ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(cx, ringCY, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx - 4, y - 6); ctx.lineTo(cx + 4, y - 6); ctx.lineTo(cx, y); ctx.closePath(); ctx.stroke();
+  // gold ([E] prompt gold)
+  ctx.strokeStyle = '#f9c74f'; ctx.fillStyle = '#f9c74f'; ctx.lineWidth = 1.75;
+  ctx.beginPath(); ctx.arc(cx, ringCY, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, ringCY, 1.9, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(cx - 4, y - 6); ctx.lineTo(cx + 4, y - 6); ctx.lineTo(cx, y); ctx.closePath(); ctx.fill();
+  ctx.restore();
 }
 
 // ─────────────────────────────────────────────────────────
@@ -3317,7 +3644,7 @@ function render() {
         if (obj.drawUI) obj.drawUI(ctx);   // e.g. the street exit's chevron (unlit, after the lighting)
         // Interaction prompt — minimized pip always shown for interactables,
         // expands into full [E] Label badge as the player approaches.
-        if (obj.interactable && !popupOpen && !tvOpen) {
+        if (obj.interactable && !popupOpen && !tvOpen && !chrisDlg.open) {
           if (obj.promptT === undefined) obj.promptT = 0;
           const target = (obj === nearby) ? 1 : 0;
           obj.promptT += (target - obj.promptT) * 0.18;
