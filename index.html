@@ -14,6 +14,7 @@
   <meta name="theme-color" content="#05050a">
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="assets/auth.js"></script>   <!-- the ONE Supabase client + accounts (TanaAuth); before leaderboard.js -->
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -279,6 +280,28 @@
     #popup-box.pc.scores #popup-body,
     #popup-box.pc.scores #pc-join { display: none; }
     #popup-box.pc:not(.scores) #popup-board { display: none !important; }
+    /* Signed in: PROFILE replaces JOIN LIST (the form stays in the DOM, untouched, just hidden). */
+    #pc-profile { display: none; }
+    #popup-box.pc.profile:not(.scores) #pc-profile { display: block; }
+    #popup-box.pc.profile #popup-body,
+    #popup-box.pc.profile #pc-join { display: none; }
+    .pf { text-align: left; font-size: 7px; letter-spacing: 1px; color: #b0b8d0; }
+    .pf-head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #1a3a2a; margin-bottom: 4px; }
+    .pf-head canvas { position: static; flex: none; width: 64px; height: 64px; image-rendering: pixelated; background: rgba(78,204,163,0.06); border: 1px solid #1a3a2a; }
+    .pf-head .name-verified { font-size: 10px; min-width: 0; }
+    .pf-row { display: flex; justify-content: space-between; gap: 10px; padding: 9px 2px; border-bottom: 1px solid #12121f; line-height: 1.6; }
+    .pf-row .pf-k { color: #6a7290; }
+    .pf-row .pf-v { color: #f9c74f; text-align: right; }
+    .pf-row .pf-v.dim { color: #4a5064; }
+    .pf-row.locked, .pf-row.locked .pf-k { color: #4a5064; }
+    .pf-row.locked svg { vertical-align: -2px; margin-right: 6px; }
+    .pf-signout {
+      display: block; margin: 12px auto 0; min-height: 44px; padding: 0 12px;
+      background: none; border: none; color: #8a92a8; cursor: pointer;
+      font-family: 'Press Start 2P', monospace; font-size: 7px; letter-spacing: 1px;
+      text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px;
+    }
+    .pf-signout:hover { color: #e94560; }
     .pc-offline { text-align: center; color: #e94560; font-size: 8px; padding: 24px 0; letter-spacing: 1px; }
     .pc-offline.pc-loading { color: #b0b8d0; }
 
@@ -441,6 +464,9 @@
       background: #11111f; border: 1px solid #2a2f40; color: #5a6074;
       font-family: 'Press Start 2P', monospace; font-size: 7px; cursor: not-allowed;
     }
+    .wd-signin.live { border-color: #4ecca3; color: #4ecca3; background: rgba(78,204,163,0.1); cursor: pointer; }
+    .wd-signin.live:hover { background: rgba(78,204,163,0.22); box-shadow: 0 0 12px rgba(78,204,163,0.3); }
+    .wd-signin.me { border-color: #1a3a2a; color: #4ecca3; cursor: default; max-width: 55%; line-height: 1.6; text-align: left; }
     #wd-toast {
       position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 2;
       padding: 8px 12px; background: #07070f; border: 1px solid #f9c74f; color: #f9c74f;
@@ -801,60 +827,69 @@
 <!-- Password gate disabled on multiplayer branch -->
 
 
-<!-- ── ENTRY SCREEN — unified intro + name/skin picker ── -->
+<!-- ── ENTRY SCREEN — SIGN UP | SIGN IN | GUEST tabs, the account states (check email, new password,
+       signed in) and the name/skin picker. After entry the same DOM can come back over the game as a
+       small overlay (wardrobe → SIGN IN): #entry-screen.overlay. Logic: "ENTRY SCREEN" near the end of
+       the main script; accounts: assets/auth.js (TanaAuth). ── -->
 <style>
 #entry-screen {
   position: fixed; inset: 0; z-index: 200;
   background: rgba(5,5,10,0.97);
   display: flex; align-items: center; justify-content: center;
   font-family: 'Press Start 2P', monospace;
-  padding: max(env(safe-area-inset-top,0px),20px)
-           max(env(safe-area-inset-right,0px),20px)
-           max(env(safe-area-inset-bottom,0px),20px)
-           max(env(safe-area-inset-left,0px),20px);
+  box-sizing: border-box;
+  padding: max(env(safe-area-inset-top,0px),16px)
+           max(env(safe-area-inset-right,0px),16px)
+           max(env(safe-area-inset-bottom,0px),16px)
+           max(env(safe-area-inset-left,0px),16px);
 }
+#entry-screen.overlay { background: rgba(5,5,10,0.88); }
 #entry-card {
-  max-width: 420px; width: 100%;
-  padding: 30px 26px;
+  position: relative;
+  max-width: 400px; width: 100%;
+  padding: 16px;
   background: #07070f;
   border: 2px solid #4ecca3;
   box-shadow: 0 0 40px rgba(78,204,163,0.25), inset 0 0 0 1px #0d2218;
   text-align: center;
   box-sizing: border-box;
-  max-height: calc(100svh - 40px);
-  max-height: calc(100vh - 40px);
+  max-height: 100%;                       /* last resort only: every view fits 360×640 / 640×360 */
+  overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
-.entry-title {
-  color: #4ecca3; font-size: 13px; letter-spacing: 4px;
-  text-shadow: 0 0 14px rgba(78,204,163,0.75);
-  margin-bottom: 18px;
+#entry-card [hidden] { display: none !important; }
+
+/* ── tabs: three equal, active one filled teal ── */
+#entry-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+.entry-tab {
+  flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 4px;
+  background: transparent; border: 1px solid #4ecca3; color: #4ecca3;
+  font-family: inherit; font-size: 8px; letter-spacing: 1px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background 0.1s, color 0.1s;
 }
-#entry-link {
-  display: inline-block;
-  color: #f9c74f; font-size: 7px; letter-spacing: 2px;
-  text-decoration: none; border-bottom: 1px dotted #f9c74f;
-  margin-bottom: 18px;
-  transition: color 0.12s, text-shadow 0.12s;
+.entry-tab:hover { background: rgba(78,204,163,0.12); }
+.entry-tab.on { background: #4ecca3; color: #07070f; }
+#entry-screen.overlay .entry-tab[data-tab="guest"] { display: none; }   /* already in the game */
+
+/* close ✕ — overlay mode only; sits on the card's corner so it costs no height */
+#entry-close {
+  display: none;
+  position: absolute; top: 4px; right: 4px; z-index: 1;
+  width: 28px; height: 28px; padding: 0;
+  background: #07070f; border: 1px solid #4ecca3; color: #4ecca3;
+  font-family: inherit; font-size: 9px; cursor: pointer;
 }
-#entry-link:hover { color: #ffe27a; text-shadow: 0 0 8px rgba(249,199,79,0.6); }
-.entry-body {
-  color: #b0b8d0; font-size: 7px; letter-spacing: 1px;
-  line-height: 2.1; margin-bottom: 22px;
-}
-.entry-divider {
-  border: none; border-top: 1px solid rgba(78,204,163,0.15);
-  margin: 0 0 22px;
-}
-.name-skin-label {
-  color: #b0b8d0; font-size: 7px; letter-spacing: 2px;
-  margin-bottom: 12px;
-}
-.name-skin-row {
-  display: flex; gap: 10px; justify-content: center;
-  margin-bottom: 24px;
-}
+#entry-close::before { content: ''; position: absolute; inset: -8px; }   /* 44px tap area */
+#entry-screen.overlay #entry-close { display: block; }
+#entry-screen.overlay #entry-card { padding-top: 40px; }
+
+/* ── views: one at a time ── */
+.entry-view { display: none; }
+.entry-view.on { display: flex; flex-direction: column; gap: 8px; }
+.skin-slot:empty { display: none; }
+.name-skin-row { display: flex; gap: 10px; justify-content: center; }
 .skin-btn {
   background: rgba(78,204,163,0.06);
   border: 2px solid rgba(78,204,163,0.25);
@@ -868,55 +903,175 @@
 }
 .skin-btn:hover { border-color: rgba(78,204,163,0.6); }
 .skin-thumb {
-  display: block; width: 64px; height: 64px;
+  display: block; width: 56px; height: 56px;
   image-rendering: pixelated; image-rendering: crisp-edges;
 }
-#mp-name-input {
-  width: 100%; box-sizing: border-box;
+.entry-input {
+  display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin: 0;
   background: #080818;
-  border: 1px solid #4ecca3;
+  border: 1px solid #4ecca3; border-radius: 0; -webkit-appearance: none; appearance: none;
   color: #4ecca3;
   font-family: 'Press Start 2P', monospace;
-  font-size: 9px;
-  padding: 10px 12px;
-  margin-bottom: 20px;
-  outline: none; text-align: center; text-transform: uppercase;
+  font-size: 16px;                          /* 16px: iOS won't zoom into the field */
+  padding: 8px 10px;
+  outline: none; text-align: center;
   caret-color: #4ecca3;
 }
-#mp-name-input::placeholder { color: #1a3a2a; }
-#mp-name-input:focus { border-color: #78ffd0; }
-#entry-confirm {
-  width: 100%;
+@media (hover: hover) and (pointer: fine) {
+  .entry-input { font-size: 11px; }         /* desktop: no zoom to prevent, keep it pixel-sized */
+}
+.entry-input::placeholder { color: #2c5c4a; opacity: 1; }
+.entry-input:focus { border-color: #78ffd0; box-shadow: 0 0 10px rgba(78,204,163,0.25); }
+.entry-name { text-transform: uppercase; }
+.entry-btn {
+  width: 100%; min-height: 44px; padding: 0 12px;
   background: rgba(78,204,163,0.10);
   border: 1px solid #4ecca3;
   color: #4ecca3;
   font-family: 'Press Start 2P', monospace;
-  font-size: 8px; letter-spacing: 2px;
-  padding: 12px 24px;
-  cursor: pointer; outline: none; min-height: 44px;
+  font-size: 9px; letter-spacing: 2px;
+  cursor: pointer; outline: none;
   transition: background 0.12s, box-shadow 0.12s;
+  -webkit-tap-highlight-color: transparent;
 }
-#entry-confirm:hover {
+.entry-btn:hover, .entry-btn:focus-visible {
   background: rgba(78,204,163,0.22);
   box-shadow: 0 0 18px rgba(78,204,163,0.35);
+}
+.entry-btn.big { min-height: 52px; font-size: 12px; background: #4ecca3; color: #07070f; }
+.entry-btn.big:hover, .entry-btn.big:focus-visible { background: #78ffd0; }
+.entry-btn:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
+/* small text links: look small, still 44px tall to tap (negative margins keep the card compact) */
+.entry-link {
+  align-self: center; min-height: 44px; margin: -8px 0; padding: 0 10px;
+  background: none; border: none; color: #8a92a8;
+  font-family: inherit; font-size: 7px; letter-spacing: 1px;
+  text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px;
+  cursor: pointer;
+}
+.entry-link:hover { color: #4ecca3; }
+.entry-link:disabled { opacity: 0.5; cursor: default; }
+.entry-head { color: #4ecca3; font-size: 10px; letter-spacing: 2px; line-height: 1.6; }
+.entry-head.dim { color: #3f7a66; font-size: 8px; padding: 20px 0; }
+.entry-email { color: #4ecca3; font-size: 8px; line-height: 1.8; word-break: break-all; text-shadow: 0 0 8px rgba(78,204,163,0.5); }
+.entry-pair { display: flex; gap: 8px; }
+.entry-pair .entry-btn { flex: 1 1 0; min-width: 0; padding: 0 6px; }
+.entry-who { padding: 4px 0; }
+#entry-msg {
+  min-height: 9px; margin-top: 8px;
+  color: #e94560; font-size: 7px; line-height: 1.6; letter-spacing: 1px;
+}
+#entry-msg.ok { color: #4ecca3; }
+
+/* Verified name (accounts): teal + a pixel check badge. Used here and on the studio PC's PROFILE tab. */
+.name-verified {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
+  color: #4ecca3; font-family: 'Press Start 2P', monospace; font-size: 12px; letter-spacing: 2px;
+  text-shadow: 0 0 10px rgba(78,204,163,0.6);
+}
+.name-verified .nv-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name-verified .nv-badge {
+  flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center;
+  background: #4ecca3; color: #07070f; box-shadow: 0 0 8px rgba(78,204,163,0.6);
+}
+
+/* Short landscape (phones on their side): skins on the left, fields + buttons on the right. */
+@media (max-height: 500px) and (min-width: 560px) {
+  #entry-screen {
+    padding: max(env(safe-area-inset-top,0px),8px)
+             max(env(safe-area-inset-right,0px),12px)
+             max(env(safe-area-inset-bottom,0px),8px)
+             max(env(safe-area-inset-left,0px),12px);
+  }
+  #entry-card { max-width: 600px; padding: 12px 14px; }
+  #entry-screen.overlay #entry-card { padding-top: 12px; padding-right: 44px; }
+  #entry-tabs { margin-bottom: 10px; }
+  .entry-view.split.on { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 8px; align-items: center; }
+  .entry-view.split.on > * { grid-column: 2; }
+  .entry-view.split.on > .skin-slot { grid-column: 1; grid-row: 1 / span 4; }
+  .entry-view.split.on[data-view="guest"]    > .skin-slot { grid-row: 1 / span 2; }
+  .entry-view.split.on[data-view="signedin"] > .skin-slot { grid-row: 1 / span 3; }
+  .entry-view.split.on > .entry-link { justify-self: center; }
+  .entry-head.dim { padding: 10px 0; }
 }
 </style>
 
 <div id="entry-screen">
-  <div id="entry-card">
-    <div class="entry-title">★ WELCOME ★</div>
-    <a id="entry-link" href="https://Popstar-Life.com" target="_blank" rel="noopener">POPSTAR-LIFE.COM</a>
-    <div class="entry-body">AN ALL-NEW POPSTAR EXPERIENCE.<br>EXPLORE THE WORLD AS ME.</div>
-    <hr class="entry-divider">
-    <div class="name-skin-label">ENTER YOUR NAME</div>
-    <input id="mp-name-input" type="text" maxlength="12" placeholder="PLAYER" autocomplete="off">
-    <div class="name-skin-label">CHOOSE YOUR SKIN</div>
-    <div class="name-skin-row">
-      <button class="skin-btn active" data-skin="0"><img class="skin-thumb" src="assets/spritetestf2PRV.png" alt="Skin 0"></button>
-      <button class="skin-btn" data-skin="1"><img class="skin-thumb" src="assets/girlspritePRV.png" alt="Skin 1"></button>
-      <button class="skin-btn" data-skin="2"><img class="skin-thumb" src="assets/mascotspritePRV.png" alt="Skin 2"></button>
+  <div id="entry-card" role="dialog" aria-modal="true" aria-label="Play TANA.EXE">
+    <button type="button" id="entry-close" aria-label="Close">✕</button>
+    <div id="entry-tabs" role="tablist">
+      <button type="button" class="entry-tab" role="tab" data-tab="signup">SIGN UP</button>
+      <button type="button" class="entry-tab" role="tab" data-tab="signin">SIGN IN</button>
+      <button type="button" class="entry-tab" role="tab" data-tab="guest">GUEST</button>
     </div>
-    <button id="entry-confirm">ENTER →</button>
+
+    <!-- SIGN UP -->
+    <form class="entry-view split" data-view="signup" novalidate>
+      <div class="skin-slot"><div class="name-skin-row" role="group" aria-label="Skin">
+        <button type="button" class="skin-btn active" data-skin="0"><img class="skin-thumb" src="assets/spritetestf2PRV.png" alt="Skin 0"></button>
+        <button type="button" class="skin-btn" data-skin="1"><img class="skin-thumb" src="assets/girlspritePRV.png" alt="Skin 1"></button>
+        <button type="button" class="skin-btn" data-skin="2"><img class="skin-thumb" src="assets/mascotspritePRV.png" alt="Skin 2"></button>
+      </div></div>
+      <input class="entry-input entry-name" name="display_name" type="text" maxlength="12" placeholder="NAME" aria-label="Name"
+             autocomplete="nickname" autocapitalize="characters" autocorrect="off" spellcheck="false">
+      <input class="entry-input" name="email" type="email" placeholder="EMAIL" aria-label="Email"
+             autocomplete="username" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input class="entry-input" name="password" type="password" placeholder="PASSWORD" aria-label="Password"
+             autocomplete="new-password" minlength="8">
+      <button type="submit" class="entry-btn">CREATE ACCOUNT</button>
+    </form>
+
+    <!-- SIGN IN -->
+    <form class="entry-view" data-view="signin" novalidate>
+      <input class="entry-input" name="email" type="email" placeholder="EMAIL" aria-label="Email"
+             autocomplete="username" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input class="entry-input" name="password" type="password" placeholder="PASSWORD" aria-label="Password"
+             autocomplete="current-password">
+      <button type="submit" class="entry-btn">SIGN IN</button>
+      <button type="button" class="entry-link" data-act="resend" hidden>RESEND EMAIL</button>
+      <button type="button" class="entry-link" data-act="forgot">FORGOT PASSWORD?</button>
+    </form>
+
+    <!-- GUEST (the original ENTER flow) -->
+    <form class="entry-view split" data-view="guest" novalidate>
+      <div class="skin-slot"></div>
+      <input id="mp-name-input" class="entry-input entry-name" type="text" maxlength="12" placeholder="NAME" aria-label="Name"
+             autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">
+      <button type="submit" id="entry-confirm" class="entry-btn">PLAY AS GUEST</button>
+    </form>
+
+    <!-- after SIGN UP -->
+    <div class="entry-view" data-view="check">
+      <div class="entry-head">CHECK YOUR EMAIL</div>
+      <div class="entry-email" id="entry-check-email"></div>
+      <div class="entry-pair">
+        <button type="button" class="entry-btn" data-act="resend">RESEND</button>
+        <button type="button" class="entry-btn big" data-act="playnow">PLAY NOW</button>
+      </div>
+      <button type="button" class="entry-link" data-act="different">USE A DIFFERENT EMAIL</button>
+    </div>
+
+    <!-- back from a password-reset link -->
+    <form class="entry-view" data-view="newpw" novalidate>
+      <div class="entry-head">CHOOSE A NEW PASSWORD</div>
+      <input name="username" type="email" autocomplete="username" hidden>
+      <input class="entry-input" name="password" type="password" placeholder="NEW PASSWORD" aria-label="New password"
+             autocomplete="new-password" minlength="8">
+      <button type="submit" class="entry-btn">SAVE</button>
+    </form>
+
+    <!-- signed in (also every return visit with a session) -->
+    <div class="entry-view split" data-view="signedin">
+      <div class="skin-slot"></div>
+      <div class="entry-who" id="entry-who"></div>
+      <button type="button" class="entry-btn big" data-act="play">PLAY</button>
+      <button type="button" class="entry-link" data-act="signout">SIGN OUT</button>
+    </div>
+
+    <!-- saved session, waiting for the check (max 4 s) -->
+    <div class="entry-view" data-view="loading"><div class="entry-head dim">LOADING...</div></div>
+
+    <div id="entry-msg" role="status" aria-live="polite"></div>
   </div>
 </div>
 
@@ -1041,6 +1196,8 @@
         <div id="email-ok">✓ YOU'RE ON THE LIST</div>
       </div>
       </div>
+      <!-- PROFILE tab (studio PC, signed-in players only — replaces JOIN LIST): renderProfileTab() -->
+      <div id="pc-profile"></div>
       <!-- FAN WALL popup body (shown only when #popup-box.fan) -->
       <div id="fan-wall">
         <div id="fan-count"></div>
@@ -2184,7 +2341,7 @@ function resetPopupExtras() {
   popupImg.removeAttribute('src');
   popupLink.style.display = 'none';
   popupLink.setAttribute('href', '#');
-  popupBox.classList.remove('plaque', 'board', 'pc', 'scores', 'fan', 'channels', 'wardrobe');
+  popupBox.classList.remove('plaque', 'board', 'pc', 'scores', 'profile', 'fan', 'channels', 'wardrobe');
   popupBoard.style.display = 'none';
   popupBoard.textContent = '';
 }
@@ -2321,11 +2478,108 @@ function openStudioPC() {
     popupBox.classList.add('pc');
     popupIcon.textContent  = '▣';
     popupTitle.textContent = 'STUDIO PC';
+    pcApplyAccount();
     setPcTab('join');
   } catch (e) { console.warn('[TANA.EXE] studio PC tabs failed (join list still works):', e); }
 }
 
 function isStudioPCOpen() { return popupOpen && popupBox.classList.contains('pc'); }
+
+// ── PROFILE tab: signed-in players get PROFILE where JOIN LIST was (same first tab, data-tab 'join').
+//    Guests keep JOIN LIST exactly as it was — the form is never touched, only hidden by CSS. ──
+const pcProfile = document.getElementById('pc-profile');
+function pcSignedIn() { try { return !!(window.TanaAuth && window.TanaAuth.isSignedIn()); } catch (_) { return false; } }
+function pcApplyAccount() {
+  const signedIn = pcSignedIn();
+  popupBox.classList.toggle('profile', signedIn);
+  pcTabJoin.textContent = signedIn ? 'PROFILE' : 'JOIN LIST';
+  pcProfile.textContent = '';
+  if (signedIn) {
+    try { renderProfileTab(pcProfile); }
+    catch (e) { console.warn('[TANA.EXE] profile tab failed:', e); pcProfile.textContent = ''; }
+  }
+}
+
+// PROFILE v0 — everything the tab shows lives in this one function (badges, tickets, points later).
+let pfToken = 0;
+function renderProfileTab(container) {
+  const my = ++pfToken;
+  const A = window.TanaAuth;
+  const p = A && A.profile;
+  container.textContent = '';
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const root = mk('div', 'pf');
+  if (!A || !A.isSignedIn() || !p) { root.appendChild(mk('div', 'pc-offline', 'PROFILE OFFLINE')); container.appendChild(root); return; }
+
+  // name (verified) + the skin they're wearing
+  const head = mk('div', 'pf-head');
+  const skinItem = WARDROBE_CATALOG.find(it => it.type === 'skin' && it.skinIndex === playerSkin);
+  head.appendChild(wdFrameCanvas(skinItem ? wdSheet(skinItem.sheet) : null, false));
+  head.appendChild(verifiedNameEl(p.display_name));
+  root.appendChild(head);
+
+  const row = (k, v, cls) => {
+    const r = mk('div', 'pf-row' + (cls ? ' ' + cls : ''));
+    const kk = mk('span', 'pf-k', k), vv = mk('span', 'pf-v', v);
+    r.append(kk, vv);
+    root.appendChild(r);
+    return vv;
+  };
+  let since = '—';
+  try { if (p.created_at) since = new Date(p.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }).toUpperCase(); } catch (_) {}
+  row('MEMBER SINCE', since);
+  const best = row('BEST RUN', 'LOADING...');
+  best.classList.add('dim');
+
+  const locked = mk('div', 'pf-row locked');
+  const lk = mk('span', 'pf-k');
+  lk.innerHTML = LOCK_SVG;
+  lk.appendChild(document.createTextNode('BADGES · COMING SOON'));
+  locked.appendChild(lk);
+  root.appendChild(locked);
+
+  const out = mk('button', 'pf-signout', 'SIGN OUT');
+  out.type = 'button';
+  out.addEventListener('click', async () => {
+    TanaAudio.play('ui_click');
+    out.disabled = true;
+    out.textContent = 'SIGNING OUT...';
+    try { await A.signOut(); } catch (_) {}
+    if (isStudioPCOpen()) { pcApplyAccount(); setPcTab('join'); }   // back to JOIN LIST
+  });
+  root.appendChild(out);
+  container.appendChild(root);
+
+  // BEST RUN — their own zombie_scores rows (by user_id), loaded lazily, 8 s cap.
+  (async () => {
+    try {
+      const q = A.client.from('zombie_scores').select('score,wave').eq('user_id', A.user.id)
+        .order('score', { ascending: false }).limit(1);
+      const { data, error } = await Promise.race([
+        q, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 8000)),
+      ]);
+      if (error) throw error;
+      if (my !== pfToken) return;
+      const r = data && data[0];
+      best.textContent = r ? `${r.score} · WAVE ${r.wave}` : 'NO RUNS YET';
+      best.classList.toggle('dim', !r);
+    } catch (e) {
+      console.warn('[TANA.EXE] best run failed:', e);
+      if (my === pfToken) best.textContent = 'OFFLINE';
+    }
+  })();
+}
+
+// Signing in / out while the PC is open (another tab, the wardrobe's SIGN IN) swaps the first tab live.
+try {
+  if (window.TanaAuth) window.TanaAuth.onChange(ev => {
+    if ((ev === 'signed_in' || ev === 'signed_out' || ev === 'profile') && isStudioPCOpen()) {
+      const onScores = popupBox.classList.contains('scores');
+      pcApplyAccount();
+      setPcTab(onScores ? 'scores' : 'join');
+    }
+  });
+} catch (_) {}
 
 function setPcTab(tab) {
   const scores = tab === 'scores';
@@ -2893,6 +3147,7 @@ iBtn.addEventListener('touchcancel', () => iBtn.classList.remove('pressed'));
 
 function tryInteract() {
   if (roomTransitioning) return;
+  if (nameScreenOpen) return;                            // entry panel up (or reopened over the game for SIGN IN)
   if (npcDlg.open) { advanceNpcDialogue(); return; }     // E / mobile [E]: skip typing, continue, or pick
   if (isChannelsOpen()) { playChannel(); return; }       // E at the CHANNELS list plays the highlighted one
   if (popupOpen) { closePopup(); return; }
@@ -3014,7 +3269,8 @@ function openPlaqueInfo() {
 //  { link, source, device_id }. Fire-and-forget: the link opens first and
 //  never waits on (or fails because of) the insert.
 // ─────────────────────────────────────────────────────────
-let _sharedSb = null;   // the multiplayer Supabase client, handed over by initMultiplayer()
+// The ONE shared client from assets/auth.js. If that script is missing, initMultiplayer() hands one over.
+let _sharedSb = (window.TanaAuth && window.TanaAuth.client) || null;
 const DEVICE_ID_KEY = 'device_id';
 let _memDeviceId = null;   // used only if localStorage is unavailable (private mode etc.)
 
@@ -3329,7 +3585,7 @@ const wardrobeStore = {
     return { skin: skin ? skin.id : null, fit: null, accessory: null };
   },
   equip(itemId)   { wardrobeToast('CHANGE SKINS FROM THE ENTRY SCREEN FOR NOW'); return false; },
-  isSignedIn()    { return false; },
+  isSignedIn()    { try { return !!(window.TanaAuth && window.TanaAuth.isSignedIn()); } catch (_) { return false; } },
 };
 
 // ── UI ──
@@ -3449,21 +3705,27 @@ async function renderWardrobe() {
     for (const it of items) {
       grid.appendChild(wdSlot(it, ownedIds.has(it.id), !!equipped && equipped[it.type] === it.id, silhouetteImg));
     }
+    const banner = document.createElement('div');
+    banner.className = 'wd-banner';
+    const txt = document.createElement('span');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'wd-signin';
     if (!signedIn) {
-      const banner = document.createElement('div');
-      banner.className = 'wd-banner';
-      const txt = document.createElement('span');
-      txt.textContent = 'SIGN IN TO SAVE YOUR FITS AND UNLOCK MORE · COMING SOON';
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'wd-signin';
+      // SIGN IN closes the wardrobe and brings the entry panel back over the game on its SIGN IN tab.
+      txt.textContent = 'SIGN IN TO SAVE YOUR FITS · MORE FITS COMING SOON';
+      btn.classList.add('live');
+      btn.textContent = 'SIGN IN';
+      btn.addEventListener('click', () => { closePopup(); openAuthPanel('signin'); });
+    } else {
+      const p = window.TanaAuth && window.TanaAuth.profile;
+      txt.textContent = 'MORE FITS COMING SOON';
+      btn.classList.add('me');
       btn.setAttribute('aria-disabled', 'true');
-      btn.innerHTML = LOCK_SVG;
-      btn.appendChild(document.createTextNode('SIGN IN'));
-      btn.addEventListener('click', () => { TanaAudio.play('ui_click'); wardrobeToast('ACCOUNTS COMING SOON'); });
-      banner.append(txt, btn);
-      popupBody.appendChild(banner);
+      btn.textContent = 'SIGNED IN AS ' + ((p && p.display_name) || playerName);
     }
+    banner.append(txt, btn);
+    popupBody.appendChild(banner);
   } catch (e) {
     console.warn('[TANA.EXE] wardrobe failed to load:', e);
     if (isCurrent()) { grid.textContent = ''; const m = document.createElement('div'); m.className = 'fan-msg'; m.textContent = 'WARDROBE OFFLINE'; grid.appendChild(m); }
@@ -4959,13 +5221,81 @@ resizeGame();
 setTimeout(resizeGame, 100);
 
 // ─────────────────────────────────────────────────────────
-//  ENTRY SCREEN — name, skin, and game launch
+//  ENTRY SCREEN — SIGN UP | SIGN IN | GUEST, the account states, and game launch
+//
+//  Views (one shown at a time, markup in #entry-card):
+//    signup / signin / guest   the three tabs
+//    check     after SIGN UP: CHECK YOUR EMAIL · RESEND (60 s) · PLAY NOW · USE A DIFFERENT EMAIL
+//    newpw     back from a reset link (PASSWORD_RECOVERY): NEW PASSWORD + SAVE
+//    signedin  a session exists: skin row · verified name · PLAY · SIGN OUT
+//    loading   a session is saved in this browser and is being checked (max 4 s, then guest)
+//  GUEST = the original ENTER flow (confirm()). Accounts never block it: if TanaAuth is missing or
+//  Supabase is down, the other tabs show CAN'T REACH SERVER. TRY GUEST and GUEST still works.
+//  After entry the same DOM comes back over the game as a small overlay: openAuthPanel(tab).
 // ─────────────────────────────────────────────────────────
+
+// Verified account name (teal + pixel check badge). Shared by the entry panel and the PROFILE tab.
+const VERIFIED_SVG = '<svg width="9" height="9" viewBox="0 0 7 7" aria-hidden="true"><path fill="currentColor" d="M6 1h1v1H6zM5 2h1v1H5zM4 3h1v1H4zM3 4h1v1H3zM2 5h1v1H2zM1 4h1v1H1zM0 3h1v1H0z"/></svg>';
+function verifiedNameEl(name) {
+  const w = document.createElement('span');
+  w.className = 'name-verified';
+  const t = document.createElement('span');
+  t.className = 'nv-text';
+  t.textContent = String(name || '');
+  const b = document.createElement('span');
+  b.className = 'nv-badge';
+  b.title = 'VERIFIED ACCOUNT';
+  b.innerHTML = VERIFIED_SVG;
+  w.append(t, b);
+  return w;
+}
+
+let _entryPanel = null;   // set by the entry-screen block below
+// Reopen the entry panel over the game (e.g. the wardrobe's SIGN IN button). tab: 'signin' | 'signup' | 'newpw'.
+function openAuthPanel(tab) { if (_entryPanel) _entryPanel.openOverlay(tab); }
+
 (function() {
   const screen     = document.getElementById('entry-screen');
-  const inp        = document.getElementById('mp-name-input');
-  const confirmBtn = document.getElementById('entry-confirm');
+  const inp        = document.getElementById('mp-name-input');   // GUEST name
   const skinBtns   = document.querySelectorAll('.skin-btn');
+  const skinRow    = document.querySelector('.name-skin-row');
+  const tabsEl     = document.getElementById('entry-tabs');
+  const tabBtns    = Array.from(document.querySelectorAll('.entry-tab'));
+  const msgEl      = document.getElementById('entry-msg');
+  const closeBtn   = document.getElementById('entry-close');
+  const views = {};
+  document.querySelectorAll('.entry-view').forEach(v => { views[v.dataset.view] = v; });
+  const fSignup = views.signup, fSignin = views.signin, fGuest = views.guest, fNewpw = views.newpw;
+  const playBtn    = views.signedin.querySelector('[data-act="play"]');
+  const playNowBtn = views.check.querySelector('[data-act="playnow"]');
+  const resendBtns = Array.from(document.querySelectorAll('#entry-card [data-act="resend"]'));
+  const signinResend = fSignin.querySelector('[data-act="resend"]');
+
+  const Auth = () => window.TanaAuth || null;
+  const TAB_KEY = 'tana-entry-tab';
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const ERR = {
+    NETWORK:       "CAN'T REACH SERVER. TRY GUEST",
+    NAME_TAKEN:    'NAME TAKEN',
+    BAD_LOGIN:     'CHECK YOUR EMAIL OR PASSWORD',
+    NOT_CONFIRMED: 'CONFIRM YOUR EMAIL FIRST',
+    WEAK_PASSWORD: 'PASSWORD TOO WEAK. TRY ANOTHER',
+    RATE_LIMIT:    'TOO MANY TRIES. WAIT A MINUTE',
+    BAD_EMAIL:     'ENTER A VALID EMAIL',
+    LINK_EXPIRED:  'THAT LINK EXPIRED. TRY AGAIN',
+    LINK_FAILED:   "THAT LINK DIDN'T WORK. TRY AGAIN",
+    NOT_SIGNED_IN: 'SIGN IN FIRST',
+    UNKNOWN:       'SOMETHING WENT WRONG. TRY AGAIN',
+  };
+
+  let view = null;          // current view
+  let entered = false;      // the game has started (initMultiplayer ran)
+  let overlay = false;      // reopened over the game
+  let busy = false;         // an auth call is in flight
+  let pending = { name: '', email: '' };   // what CHECK YOUR EMAIL is about
+  let resendUntil = 0, resendTimer = null;
+
+  const cleanName = v => String(v || '').trim().replace(/[^a-zA-Z0-9_ ]/g, '').substring(0, 12).toUpperCase();
 
   skinBtns.forEach(btn => {
     btn.addEventListener('click', () => {
@@ -4974,16 +5304,124 @@ setTimeout(resizeGame, 100);
       playerSkin = parseInt(btn.dataset.skin, 10);
       TanaAudio.play('ui_click');
     });
+    // Signed in: the skin row edits the account's skin.
+    btn.addEventListener('click', () => {
+      const A = Auth();
+      if (view === 'signedin' && A && A.isSignedIn()) A.saveSkin(playerSkin);
+    });
   });
+  const paintSkins = () => skinBtns.forEach(b => b.classList.toggle('active', parseInt(b.dataset.skin, 10) === playerSkin));
 
-  function confirm() {
-    const raw = inp.value.trim().replace(/[^a-zA-Z0-9_ ]/g, '').substring(0, 12).toUpperCase();
-    playerName = raw || 'ANON';
+  // NAME fields: same [A-Z0-9_ ] filter as always, live (shown uppercase by CSS).
+  [inp, fSignup.elements.display_name].forEach(el => el.addEventListener('input', () => {
+    const v = el.value.replace(/[^a-zA-Z0-9_ ]/g, '');
+    if (v !== el.value) el.value = v;
+  }));
+
+  function say(text, ok) {
+    msgEl.textContent = text || '';
+    msgEl.classList.toggle('ok', !!ok);
+  }
+  function rememberTab(t) { try { localStorage.setItem(TAB_KEY, t); } catch (_) {} }
+  function savedTab() {
+    let t = null;
+    try { t = localStorage.getItem(TAB_KEY); } catch (_) {}
+    if (overlay && t === 'guest') t = 'signin';
+    return t === 'signin' || t === 'guest' || t === 'signup' ? t : 'signup';
+  }
+
+  function setView(v) {
+    view = v;
+    for (const k in views) views[k].classList.toggle('on', k === v);
+    const isTab = v === 'signup' || v === 'signin' || v === 'guest';
+    tabsEl.hidden = !isTab;
+    tabBtns.forEach(b => {
+      const on = b.dataset.tab === v;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    const slot = views[v] && views[v].querySelector('.skin-slot');   // the one skin row follows the view
+    if (slot && skinRow.parentNode !== slot) slot.appendChild(skinRow);
+    paintSkins();
+    playBtn.textContent    = overlay ? 'BACK TO GAME' : 'PLAY';
+    playNowBtn.textContent = overlay ? 'BACK TO GAME' : 'PLAY NOW';
+    signinResend.hidden = true;
+    say('');
+    if (v === 'signedin') paintSignedIn();
+    if (v === 'check') document.getElementById('entry-check-email').textContent = pending.email;
+    if (v === 'newpw') {
+      const A = Auth();
+      fNewpw.elements.username.value = (A && A.user && A.user.email) || '';
+      fNewpw.elements.password.value = '';
+    }
+    paintResend();
+  }
+  function focusFirst() {
+    // Desktop only: on phones a focused field pops the keyboard over the panel.
+    if (!(window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches)) return;
+    const f = views[view] && views[view].querySelector('input:not([hidden])');
+    if (f) { try { f.focus({ preventScroll: true }); } catch (_) { f.focus(); } }
+  }
+  function paintSignedIn() {
+    const A = Auth();
+    const p = A && A.profile;
+    const who = document.getElementById('entry-who');
+    who.textContent = '';
+    who.appendChild(verifiedNameEl(p ? p.display_name : ''));
+    if (p && p.skin >= 0 && p.skin < skinImgs.length) { playerSkin = p.skin; paintSkins(); }
+  }
+
+  // ── RESEND cooldown (60 s, shown as a countdown on every RESEND button) ──
+  function paintResend() {
+    const left = Math.ceil((resendUntil - Date.now()) / 1000);
+    resendBtns.forEach(b => {
+      const base = b.closest('[data-view="signin"]') ? 'RESEND EMAIL' : 'RESEND';
+      b.textContent = left > 0 ? `${base} (${left})` : base;
+      b.disabled = left > 0 || busy;
+    });
+    if (left <= 0 && resendTimer) { clearInterval(resendTimer); resendTimer = null; }
+  }
+  function startCooldown() {
+    resendUntil = Date.now() + 60000;
+    if (!resendTimer) resendTimer = setInterval(paintResend, 500);
+    paintResend();
+  }
+
+  // Run one auth call with the view's buttons disabled; fn returns nothing (it sets the message).
+  async function run(btn, label, fn) {
+    if (busy) return;
+    busy = true;
+    const old = btn ? btn.textContent : '';
+    const btns = Array.from(views[view].querySelectorAll('button'));
+    btns.forEach(b => { b.disabled = true; });
+    if (btn) btn.textContent = label;
+    try { await fn(); }
+    catch (e) { console.warn('[TANA.EXE] entry auth step failed:', e); say(ERR.UNKNOWN); }
+    finally {
+      busy = false;
+      btns.forEach(b => { b.disabled = false; });
+      if (btn && btn.isConnected && btn.textContent === label) btn.textContent = old;
+      paintResend();
+    }
+  }
+  const authOrOffline = () => {
+    const A = Auth();
+    if (!A || !A.client) { say(ERR.NETWORK); return null; }
+    return A;
+  };
+
+  // ── game launch ──
+  function persistIdentity() {
     // Persist so a second page (e.g. room 2) can read the chosen identity.
     try {
       localStorage.setItem('tana-player-name', playerName);
       localStorage.setItem('tana-player-skin', String(playerSkin));
     } catch (_) {}
+  }
+  function launch() {
+    if (entered) return;
+    entered = true;
+    persistIdentity();
     nameScreenOpen = false;
     screen.remove();
     TanaAudio.play('ui_close');   // entry screen is an overlay — its dismissal is the close sound
@@ -4992,16 +5430,225 @@ setTimeout(resizeGame, 100);
     // unless dismissed in the last 3 days.
     if (window.TanaInstall) TanaInstall.maybeShowAfterEntry();
   }
+  // GUEST — the original ENTER flow.
+  function confirm() {
+    const raw = cleanName(inp.value);
+    playerName = raw || 'ANON';
+    launch();
+  }
+  // Signed in: the account's name + skin become the player's.
+  function adoptProfile() {
+    const A = Auth();
+    const p = A && A.profile;
+    if (!p || !p.display_name) return false;
+    playerName = p.display_name;
+    if (p.skin >= 0 && p.skin < skinImgs.length) playerSkin = p.skin;
+    return true;
+  }
 
-  confirmBtn.addEventListener('click', confirm);
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') confirm(); });
+  // ── overlay over the game (wardrobe SIGN IN) ──
+  function openOverlay(v) {
+    if (!entered) { if (v) { setView(v); focusFirst(); } return; }   // entry screen still up: just switch
+    const A = Auth();
+    const wasOpen = overlay;
+    overlay = true;
+    screen.classList.add('overlay');
+    if (!screen.isConnected) document.body.appendChild(screen);
+    nameScreenOpen = true;   // freezes the player, E and chat while it's open
+    setView(v || (A && A.isSignedIn() ? 'signedin' : savedTab()));
+    if (!wasOpen) TanaAudio.play('ui_open');
+    focusFirst();
+  }
+  function closeOverlay() {
+    if (!overlay) return;
+    overlay = false;
+    screen.classList.remove('overlay');
+    screen.remove();
+    nameScreenOpen = false;
+    TanaAudio.play('ui_close');
+  }
+  closeBtn.addEventListener('click', closeOverlay);
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && overlay) closeOverlay(); });
+
+  // ── tabs ──
+  tabBtns.forEach(b => b.addEventListener('click', () => {
+    const t = b.dataset.tab;
+    if (busy || t === view) return;
+    TanaAudio.play('ui_click');
+    // carry a typed name between SIGN UP and GUEST
+    const from = view === 'guest' ? inp : view === 'signup' ? fSignup.elements.display_name : null;
+    const to   = t === 'guest' ? inp : t === 'signup' ? fSignup.elements.display_name : null;
+    if (from && to && from.value && !to.value) to.value = from.value;
+    // and the email between SIGN UP and SIGN IN
+    if ((view === 'signup' || view === 'signin') && (t === 'signup' || t === 'signin')) {
+      const fe = views[view].elements.email, te = views[t].elements.email;
+      if (fe.value && !te.value) te.value = fe.value;
+    }
+    setView(t);
+    rememberTab(t);
+    focusFirst();
+  }));
+
+  // ── GUEST ──
+  fGuest.addEventListener('submit', e => { e.preventDefault(); if (!busy) confirm(); });
+
+  // ── SIGN UP ──
+  fSignup.addEventListener('submit', e => {
+    e.preventDefault();
+    const NAME  = cleanName(fSignup.elements.display_name.value);
+    const email = fSignup.elements.email.value.trim();
+    const pw    = fSignup.elements.password.value;
+    if (NAME.length < 2)        { say('NAME NEEDS 2+ CHARACTERS'); return; }
+    if (!EMAIL_RE.test(email))  { say(ERR.BAD_EMAIL); return; }
+    if (pw.length < 8)          { say('PASSWORD NEEDS 8+ CHARACTERS'); return; }
+    const A = authOrOffline();
+    if (!A) return;
+    const btn = fSignup.querySelector('[type="submit"]');
+    run(btn, 'CREATING...', async () => {
+      say('');
+      if (await A.isNameTaken(NAME)) { say(ERR.NAME_TAKEN); return; }
+      const r = await A.signUp({ name: NAME, email, password: pw, skin: playerSkin });
+      if (!r.ok) { say(ERR[r.error] || ERR.UNKNOWN); return; }
+      rememberTab('signup');
+      if (r.session) { setView('signedin'); return; }   // only if email confirmation were switched off
+      pending = { name: NAME, email };
+      fSignup.elements.password.value = '';
+      startCooldown();                  // an email just went out
+      setView('check');
+    });
+  });
+
+  // ── CHECK YOUR EMAIL ──
+  views.check.querySelector('[data-act="resend"]').addEventListener('click', e => {
+    const A = authOrOffline();
+    if (!A || Date.now() < resendUntil) return;
+    run(e.currentTarget, 'SENDING...', async () => {
+      const r = await A.resendConfirm(pending.email);
+      if (r.ok) { startCooldown(); say('EMAIL SENT', true); }
+      else say(ERR[r.error] || ERR.UNKNOWN);
+    });
+  });
+  playNowBtn.addEventListener('click', () => {
+    if (busy) return;
+    // Play as a guest under the name just reserved; the guest name check lets the owner use it.
+    try { localStorage.setItem('tana-pending-name', pending.name); } catch (_) {}
+    if (entered) { closeOverlay(); return; }
+    playerName = pending.name || 'ANON';
+    launch();
+  });
+  views.check.querySelector('[data-act="different"]').addEventListener('click', () => {
+    if (busy) return;
+    TanaAudio.play('ui_click');
+    setView('signup');
+    fSignup.elements.email.value = '';
+    fSignup.elements.email.focus();
+  });
+
+  // ── SIGN IN ──
+  fSignin.addEventListener('submit', e => {
+    e.preventDefault();
+    const email = fSignin.elements.email.value.trim();
+    const pw    = fSignin.elements.password.value;
+    if (!EMAIL_RE.test(email)) { say(ERR.BAD_EMAIL); return; }
+    if (!pw)                   { say('ENTER YOUR PASSWORD'); return; }
+    const A = authOrOffline();
+    if (!A) return;
+    run(fSignin.querySelector('[type="submit"]'), 'SIGNING IN...', async () => {
+      const r = await A.signIn({ email, password: pw });
+      if (r.ok) { fSignin.elements.password.value = ''; rememberTab('signin'); setView('signedin'); return; }
+      say(ERR[r.error] || ERR.UNKNOWN);
+      if (r.error === 'NOT_CONFIRMED') { pending = { name: '', email }; signinResend.hidden = false; }
+    });
+  });
+  signinResend.addEventListener('click', e => {
+    const A = authOrOffline();
+    if (!A || Date.now() < resendUntil) return;
+    const email = fSignin.elements.email.value.trim() || pending.email;
+    run(e.currentTarget, 'SENDING...', async () => {
+      const r = await A.resendConfirm(email);
+      if (r.ok) { startCooldown(); say('EMAIL SENT', true); }
+      else say(ERR[r.error] || ERR.UNKNOWN);
+      signinResend.hidden = false;
+    });
+  });
+  fSignin.querySelector('[data-act="forgot"]').addEventListener('click', e => {
+    const email = fSignin.elements.email.value.trim();
+    if (!EMAIL_RE.test(email)) { say('ENTER YOUR EMAIL FIRST'); fSignin.elements.email.focus(); return; }
+    const A = authOrOffline();
+    if (!A) return;
+    run(e.currentTarget, 'SENDING...', async () => {
+      const r = await A.sendReset(email);
+      if (r.ok) say('RESET LINK SENT', true);
+      else say(ERR[r.error] || ERR.UNKNOWN);
+    });
+  });
+
+  // ── NEW PASSWORD (back from a reset link) ──
+  fNewpw.addEventListener('submit', e => {
+    e.preventDefault();
+    const pw = fNewpw.elements.password.value;
+    if (pw.length < 8) { say('PASSWORD NEEDS 8+ CHARACTERS'); return; }
+    const A = authOrOffline();
+    if (!A) return;
+    run(fNewpw.querySelector('[type="submit"]'), 'SAVING...', async () => {
+      const r = await A.setNewPassword(pw);
+      if (!r.ok) { say(ERR[r.error] || ERR.UNKNOWN); return; }
+      rememberTab('signin');
+      setView('signedin');
+      say('PASSWORD SAVED', true);
+    });
+  });
+
+  // ── SIGNED IN ──
+  playBtn.addEventListener('click', () => {
+    if (busy) return;
+    adoptProfile();
+    if (entered) { persistIdentity(); closeOverlay(); return; }
+    launch();
+  });
+  views.signedin.querySelector('[data-act="signout"]').addEventListener('click', e => {
+    const A = Auth();
+    if (!A) return;
+    run(e.currentTarget, 'SIGNING OUT...', async () => {
+      await A.signOut();
+      setView(savedTab());
+      focusFirst();
+    });
+  });
+
+  // ── account changes (incl. another tab confirming the email / signing in) ──
+  function onAuth(ev) {
+    const A = Auth();
+    if (!A) return;
+    if (ev === 'recovery') {
+      if (entered && !overlay) openOverlay('newpw'); else setView('newpw');
+      return;
+    }
+    if (ev === 'signed_in' || ev === 'profile') {
+      if (!A.isSignedIn()) return;
+      rememberTab('signin');
+      try { localStorage.removeItem('tana-pending-name'); } catch (_) {}
+      // Already in the game (e.g. confirmed in another tab): become the account, quietly.
+      if (entered && adoptProfile()) persistIdentity();
+      if (screen.isConnected && !busy && !(view === 'newpw' && A.inRecovery)) {
+        if (view !== 'signedin') setView('signedin'); else paintSignedIn();
+      }
+      return;
+    }
+    if (ev === 'signed_out') {
+      if (screen.isConnected && !busy && (view === 'signedin' || view === 'newpw' || view === 'loading')) setView(savedTab());
+    }
+  }
+
+  _entryPanel = { openOverlay, closeOverlay };
 
   // ── Returning from Zombie Street (its GO BACK TO THE CRIB button sets
   //    sessionStorage 'tana-return' = '1' and navigates here). If the player's
   //    name + skin are still in localStorage, skip this screen and take the
   //    exact path confirm() takes — so the bouncer / room-cap logic still runs
   //    inside initMultiplayer(). Anything missing → normal entry screen.
-  //    The flag is consumed either way, so a plain reload shows the entry screen. ──
+  //    The flag is consumed either way, so a plain reload shows the entry screen.
+  //    Signed in: the account's name + skin replace the stored ones once the session check is done. ──
   let retName = null, retSkin = NaN, retFlag = null;
   try {
     retFlag = sessionStorage.getItem('tana-return');
@@ -5010,24 +5657,45 @@ setTimeout(resizeGame, 100);
     retSkin = parseInt(localStorage.getItem('tana-player-skin'), 10);
   } catch (_) {}
   retName = String(retName || '').trim().replace(/[^a-zA-Z0-9_ ]/g, '').substring(0, 12).toUpperCase();
+  const A0 = Auth();
+  if (A0) { try { A0.onChange(onAuth); } catch (_) {} }
   if (retFlag === '1' && retName && retSkin >= 0 && retSkin < skinImgs.length) {
     playerName  = retName;
     playerSkin  = retSkin;
     nameScreenOpen = false;
     returningFromStreet = true;   // bgImg.onload → spawnAtStreetExit()
+    entered = true;
     screen.remove();
     // Deferred to a microtask: initMultiplayer's surroundings (the game loop's
     // `let`s further down this script) must have initialised first.
     Promise.resolve().then(initMultiplayer);
+    if (A0 && A0.ready) A0.ready.then(() => { if (A0.isSignedIn() && adoptProfile()) persistIdentity(); }).catch(() => {});
     return;
   }
 
-  inp.focus();
+  // ── First view ──
+  if (A0 && A0.inRecovery) setView('newpw');
+  else if (A0 && A0.isSignedIn()) setView('signedin');
+  else if (A0 && A0.hasStoredSession()) setView('loading');
+  else setView(savedTab());
+  if (A0 && A0.linkError && view !== 'newpw') say(ERR[A0.linkError] || ERR.LINK_FAILED);
+  focusFirst();
+
+  // Settle once the session check is done (≤ 4 s): a saved session → SIGNED IN, else back to the tabs.
+  if (A0 && A0.ready) {
+    A0.ready.then(() => {
+      if (!screen.isConnected || busy) return;
+      if (view === 'newpw' && !A0.isSignedIn()) { setView('signin'); say(ERR.LINK_FAILED); return; }
+      if (view === 'loading') { setView(A0.isSignedIn() ? 'signedin' : savedTab()); focusFirst(); }
+      else if (A0.isSignedIn() && view !== 'signedin' && view !== 'newpw') setView('signedin');
+    }).catch(() => { if (view === 'loading') setView(savedTab()); });
+  }
 })();
 
 function initMultiplayer() {
   try {
-    const sb = supabase.createClient(
+    // The one shared client from assets/auth.js; a private one only if that script is missing.
+    const sb = (window.TanaAuth && window.TanaAuth.client) || supabase.createClient(
       'https://bqhltjtktpaoctymmjrc.supabase.co',
       'sb_publishable_75Z_fkmYckjBRFmI2jol6A_Czi0estn'
     );

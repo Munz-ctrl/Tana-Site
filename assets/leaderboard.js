@@ -23,9 +23,10 @@
   const TOP_N        = 10;
   const BOARD_TZ     = 'America/New_York';
 
+  // The one shared client from assets/auth.js; only if that script is missing do we make our own.
   let _sb = null;
   function client() {
-    if (!_sb) _sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    if (!_sb) _sb = (window.TanaAuth && window.TanaAuth.client) || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
     return _sb;
   }
 
@@ -141,6 +142,12 @@
     };
     // Run from the installed home-screen app → gets the gold APP tag on the board.
     if (window.TanaInstall && window.TanaInstall.isStandalone) row.from_app = true;
+    // Signed-in player → tag the run with their account (RLS only accepts their own id), so the
+    // studio PC's PROFILE tab can find their BEST RUN.
+    try {
+      const A = window.TanaAuth;
+      if (A && A.isSignedIn() && A.user && A.user.id) row.user_id = A.user.id;
+    } catch (_) {}
     const { data, error } = await client().from(TABLE).insert(row).select('id').single();
     if (error) throw error;
     saveId(data.id);
