@@ -264,6 +264,89 @@
     .tour-soon { color: #5a6378; border: 2px dashed #2a3040; }
     .tour-empty { text-align: center; color: #f9c74f; padding: 10px 0; }
 
+    /* ── STUDIO PC popup (studio desk): JOIN LIST | HIGH SCORES tabs. Only when #popup-box.pc. ── */
+    #pc-tabs { display: none; gap: 6px; margin: -4px 0 14px; }
+    #popup-box.pc #pc-tabs { display: flex; }
+    #popup-box.pc { width: min(400px, 92%); }
+    .pc-tab {
+      flex: 1; min-height: 40px;
+      background: transparent; border: 1px solid #1a3a2a; color: #3f7a66;
+      font-family: 'Press Start 2P', monospace; font-size: 7px; letter-spacing: 1px;
+      cursor: pointer; -webkit-tap-highlight-color: transparent;
+    }
+    .pc-tab.on { border-color: #4ecca3; color: #4ecca3; background: rgba(78,204,163,0.1); box-shadow: 0 0 10px rgba(78,204,163,0.2); }
+    /* HIGH SCORES tab hides the join-list text + form (not removed — the form keeps its state). */
+    #popup-box.pc.scores #popup-body,
+    #popup-box.pc.scores #pc-join { display: none; }
+    #popup-box.pc:not(.scores) #popup-board { display: none !important; }
+    .pc-offline { text-align: center; color: #e94560; font-size: 8px; padding: 24px 0; letter-spacing: 1px; }
+    .pc-offline.pc-loading { color: #b0b8d0; }
+
+    /* ── FAN WALL popup — pastel sticky notes, newest at the top right. Only when #popup-box.fan. ── */
+    #fan-wall { display: none; }
+    #popup-box.fan #fan-wall { display: block; }
+    #popup-box.fan { width: min(560px, 94%); }
+    #fan-count { text-align: right; font-size: 7px; color: #f9c74f; letter-spacing: 1px; margin: -6px 0 10px; min-height: 9px; }
+    #fan-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 14px 12px;
+      direction: rtl;                      /* newest first → fills from the top RIGHT */
+      max-height: min(330px, 42vh); overflow-y: auto; -webkit-overflow-scrolling: touch;
+      padding: 10px 6px 6px;
+    }
+    .fan-note {
+      direction: ltr; position: relative;
+      min-height: 92px; padding: 16px 9px 9px;
+      color: #2a2633; font-size: 7px; line-height: 1.7; word-break: break-word;
+      box-shadow: 2px 3px 0 rgba(0,0,0,0.35);
+      transform: rotate(var(--tilt, 0deg));
+    }
+    .fan-note.c0 { background: #fff1a1; }   /* yellow */
+    .fan-note.c1 { background: #ffc8dd; }   /* pink */
+    .fan-note.c2 { background: #c6f3d6; }   /* mint */
+    .fan-note.c3 { background: #c4e0ff; }   /* blue */
+    .fan-note::before {                     /* red pin */
+      content: ''; position: absolute; top: 4px; left: 50%; width: 9px; height: 9px; margin-left: -4.5px;
+      border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff8a8a, #d0182b 60%, #7a0a16);
+      box-shadow: 1px 2px 0 rgba(0,0,0,0.35);
+    }
+    .fan-note .fan-name { display: block; font-size: 6px; color: #6a5a7a; margin-bottom: 5px; }
+    .fan-note.fresh { animation: fanPop 0.35s ease-out; }
+    @keyframes fanPop { from { transform: scale(0.6) rotate(var(--tilt, 0deg)); opacity: 0; } to { transform: scale(1) rotate(var(--tilt, 0deg)); opacity: 1; } }
+    .fan-msg { direction: ltr; grid-column: 1 / -1; text-align: center; color: #b0b8d0; font-size: 7px; padding: 26px 0; }
+    #fan-form { margin-top: 14px; border-top: 1px solid #1a2a20; padding-top: 12px; }
+    .fan-row { display: flex; gap: 8px; align-items: stretch; }
+    #fan-input { flex: 1; margin-bottom: 0; text-transform: uppercase; }
+    #fan-pin {
+      flex: none; min-width: 84px; min-height: 40px;
+      background: rgba(249,199,79,0.12); border: 2px solid #f9c74f; color: #f9c74f;
+      font-family: 'Press Start 2P', monospace; font-size: 8px; cursor: pointer;
+    }
+    #fan-pin:disabled { opacity: 0.5; cursor: default; }
+    .fan-meta { justify-content: space-between; margin-top: 8px; font-size: 6px; color: #5a6378; }
+    #fan-counter.full { color: #e94560; }
+    #fan-error { display: none; margin-top: 8px; font-size: 7px; color: #e94560; }
+
+    /* ── TV CHANNELS popup (#popup-box.channels) ── */
+    .ch-list { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+    .ch-row {
+      position: relative; display: flex; align-items: center; gap: 12px;
+      width: 100%; min-height: 48px; padding: 8px 10px 8px 26px;
+      background: rgba(78,204,163,0.04); border: 1px solid #1a2a20;
+      font-family: 'Press Start 2P', monospace; text-align: left; color: #b0b8d0; cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .ch-row.sel { border-color: #4ecca3; background: rgba(78,204,163,0.1); color: #fff; }
+    .ch-row.sel::before { content: '▶'; position: absolute; left: 9px; font-size: 8px; color: #4ecca3; }
+    .ch-num { flex: none; font-size: 7px; color: #4ecca3; }
+    .ch-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .ch-title { font-size: 9px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ch-sub { font-size: 6px; color: #7a8298; line-height: 1.6; }
+    .ch-new { font-size: 6px; color: #fff; background: #e94560; padding: 3px 5px; box-shadow: 0 0 8px rgba(233,69,96,0.5); }
+    .ch-row.locked .ch-title, .ch-row.locked .ch-num { color: #4a5064; }
+    .ch-row.locked .ch-sub { color: #5a7a70; }
+    .ch-row.nope { animation: chNope 0.3s; }
+    @keyframes chNope { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+
     /* ── CHRIS DIALOGUE BOX — bottom of the screen: text + choices on the left,
           framed portrait + CHRIS name plate on the right. Below popups (30). ── */
     #npc-dialog {
@@ -833,10 +916,17 @@
       <button id="popup-close">✕</button>
       <div id="popup-icon"></div>
       <div id="popup-title"></div>
+      <!-- STUDIO PC tabs (shown only on the studio desk popup: #popup-box.pc) -->
+      <div id="pc-tabs" role="tablist">
+        <button type="button" class="pc-tab" id="pc-tab-join"   role="tab" data-tab="join">JOIN LIST</button>
+        <button type="button" class="pc-tab" id="pc-tab-scores" role="tab" data-tab="scores">HIGH SCORES</button>
+      </div>
       <img id="popup-img" alt="">
       <div id="popup-body"></div>
       <div id="popup-board" style="display:none"></div>
       <a id="popup-link" href="#" target="_blank" rel="noopener">OPEN LINK</a>
+      <!-- JOIN LIST tab: the email form, unchanged, inside a tab container -->
+      <div id="pc-join">
       <div id="email-wrap" style="display:none">
         <input id="name-input"  class="form-input" type="text"  placeholder="your name" autocomplete="name">
         <input id="email-input" class="form-input" type="email" placeholder="your@email.com " autocomplete="email">
@@ -844,6 +934,23 @@
         <button id="email-submit">JOIN THE LIST →</button>
         <div id="form-error"></div>
         <div id="email-ok">✓ YOU'RE ON THE LIST</div>
+      </div>
+      </div>
+      <!-- FAN WALL popup body (shown only when #popup-box.fan) -->
+      <div id="fan-wall">
+        <div id="fan-count"></div>
+        <div id="fan-grid"></div>
+        <div id="fan-form">
+          <div class="fan-row">
+            <input id="fan-input" class="form-input" type="text" maxlength="80" placeholder="LEAVE A MESSAGE FOR TANA..." autocomplete="off">
+            <button type="button" id="fan-pin">PIN IT</button>
+          </div>
+          <div class="fan-row fan-meta">
+            <span id="fan-hint">ONE NOTE PER MINUTE. KEEP IT LOVE.</span>
+            <span id="fan-counter">0/80</span>
+          </div>
+          <div id="fan-error"></div>
+        </div>
       </div>
       <div id="popup-hint">[ tap ✕ or press ESC to close ]</div>
     </div>
@@ -859,7 +966,6 @@
     <a id="tv-yt-link" href="https://www.youtube.com/" target="_blank" rel="noopener">WATCH ON YOUTUBE ↗</a>
     <div id="tv-btns">
       <button id="tv-close-btn">✕  CLOSE</button>
-      <button id="tv-switch-btn" hidden>💾 DISK</button>
     </div>
   </div>
 
@@ -969,6 +1075,24 @@ const TOUR_DATES = [
   { date: 'DEC 18', city: 'ATLANTA, GA', url: '/ATL' },
   { date: 'TBA',    city: 'TBA',         url: '' },   // placeholder
   { date: 'TBA',    city: 'TBA',         url: '' },   // placeholder
+];
+
+// ─────────────────────────────────────────────────────────
+//  TV CHANNELS — [E] at the room 1 TV opens this list; picking one plays it in the YouTube overlay.
+//  Add a channel = add a row. Fields:
+//    title, subtitle — shown in the CHANNELS popup
+//    youtubeId       — the video to play
+//    isNew           — red NEW badge
+//    noEmbed         — optional: true if the video blocks embedding → opens youtube.com in a new tab
+//    disk            — optional: the secret-disk channel (plays SECRET_VIDEO_ID once the player has the
+//                      disk from Zombie Street; until then shows lockedTitle / lockedSubtitle)
+//  RCKSTRL!VING: embedding checked Dec 2026 (YouTube oEmbed → 200, i.e. embeddable).
+// ─────────────────────────────────────────────────────────
+const TV_CHANNELS = [
+  { title: 'KIN K',        subtitle: 'MUSIC VIDEO',                              youtubeId: 'UQiQ74AbvQ8', isNew: false },
+  { title: 'RCKSTRL!VING', subtitle: 'HXG, TANA & QUAVO · GTA VI: THE ALBUM',    youtubeId: 'PWqLGaWlx0c', isNew: true },
+  { title: 'SECRET DISK',  subtitle: 'BONUS VIDEO',                              youtubeId: null,          isNew: false,
+    disk: true, lockedTitle: '???', lockedSubtitle: 'FIND THE DISK IN ZOMBIE STREET' },
 ];
 
 // ─────────────────────────────────────────────────────────
@@ -1151,7 +1275,17 @@ tvVideo.setAttribute('preload', 'auto');
 tvVideo.muted = true;
 tvVideo.loop = true;
 tvVideo.playsInline = true;
-tvVideo.src = 'assets/tvloop_web.mp4';
+// v2 = the GTA VI album cover segment + the old loop (already loops cleanly). If it fails to load,
+// fall back to the original loop, which stays in the repo for exactly this.
+const TV_LOOP_SRC          = 'assets/tvloop_web_v2.mp4';
+const TV_LOOP_FALLBACK_SRC = 'assets/tvloop_web.mp4';
+tvVideo.addEventListener('error', () => {
+  if (tvVideo.getAttribute('src') === TV_LOOP_FALLBACK_SRC) return;
+  console.warn('[TANA.EXE] ' + TV_LOOP_SRC + ' failed to load — using ' + TV_LOOP_FALLBACK_SRC);
+  tvVideo.src = TV_LOOP_FALLBACK_SRC;
+  if (!tvOpen) playTvLoop();
+});
+tvVideo.src = TV_LOOP_SRC;
 tvVideo.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:-1;';
 document.body.appendChild(tvVideo);
 function playTvLoop() { const p = tvVideo.play(); if (p && p.catch) p.catch(() => {}); }
@@ -1357,8 +1491,8 @@ const sceneObjects = [
     interactY: 450,   // ← add this line — floor level in front of desk
     promptY: 200,    // ← add this — world Y where the prompt floats
     collision: { x: 1040, y: 150, w: 460, h: 250 },
-    interactable: true, action: 'email',
-    label: 'JOIN LIST',
+    interactable: true, action: 'email',   // opens the STUDIO PC popup (JOIN LIST | HIGH SCORES)
+    label: 'STUDIO PC',
     img: studioUnpackedImg,
     draw() {}
   },
@@ -1637,7 +1771,60 @@ function layoutScoreboard() {
 scoreboardImg.addEventListener('load', layoutScoreboard);
 layoutScoreboard();
 
-sceneObjects.push(scoreboardObj);
+// Scoreboard prop retired: high scores now live in the STUDIO PC popup (HIGH SCORES tab) and the
+// FAN WALL below took its spot. Everything above is kept — uncomment this line to bring it back.
+// sceneObjects.push(scoreboardObj);
+
+// ─────────────────────────────────────────────────────────
+//  FAN WALL — assets/fanwall.png in the scoreboard's old spot. Same placement, size, depth sort and
+//  collision as the scoreboard (SCOREBOARD_CX / SCOREBOARD_BASE_Y / SCOREBOARD_H / foot strip): height
+//  fixed, width from the PNG's aspect ratio, centred on SCOREBOARD_CX. [E] opens the fan wall popup.
+// ─────────────────────────────────────────────────────────
+const fanWallImg = loadImg('assets/fanwall.png');
+const fanWallObj = {
+  id: 'fan_wall',
+  x: 0, y: 0, w: 105, h: SCOREBOARD_H,   // x/y/w set by layoutFanWall()
+  baseY: SCOREBOARD_BASE_Y,
+  interactY: SCOREBOARD_BASE_Y + 20,     // floor level the player stands on
+  promptY: 0,                            // set by layoutFanWall()
+  collision: { x: 0, y: SCOREBOARD_BASE_Y - SCOREBOARD_FOOT_H, w: 0, h: SCOREBOARD_FOOT_H },
+  interactable: true,
+  action: 'fan-wall',
+  label: 'FAN WALL',
+  img: fanWallImg,
+  // Placeholder, used only while the PNG is missing/unloaded: a cork board with a few notes.
+  draw(ctx, sx, sy) {
+    const w = this.w, h = this.h;
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#7a5530'; ctx.fillRect(sx, sy, w, h - 14);
+    ctx.strokeStyle = '#3a2614'; ctx.lineWidth = 4; ctx.strokeRect(sx + 2, sy + 2, w - 4, h - 18);
+    const notes = ['#fff1a1', '#ffc8dd', '#c6f3d6', '#c4e0ff'];
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = notes[i % 4];
+      ctx.fillRect(sx + 10 + (i % 3) * ((w - 20) / 3), sy + 12 + Math.floor(i / 3) * 44, (w - 20) / 3 - 6, 34);
+    }
+    ctx.fillStyle = '#3a3048'; ctx.fillRect(sx + w / 2 - 4, sy + h - 14, 8, 14); // post
+  },
+};
+
+function layoutFanWall() {
+  const ratio = (fanWallImg.complete && fanWallImg.naturalWidth > 0)
+    ? fanWallImg.naturalWidth / fanWallImg.naturalHeight
+    : 0.75;
+  const o = fanWallObj;
+  o.h = SCOREBOARD_H;
+  o.w = Math.round(o.h * ratio);
+  o.x = Math.round(SCOREBOARD_CX - o.w / 2);
+  o.y = SCOREBOARD_BASE_Y - o.h;
+  o.promptY = o.y + 5;
+  const inset = Math.round(o.w * SCOREBOARD_FOOT_INSET);
+  o.collision.x = o.x + inset;
+  o.collision.w = o.w - inset * 2;
+}
+fanWallImg.addEventListener('load', layoutFanWall);
+layoutFanWall();
+
+sceneObjects.push(fanWallObj);
 
 
 // ─────────────────────────────────────────────────────────
@@ -1894,7 +2081,7 @@ function resetPopupExtras() {
   popupImg.removeAttribute('src');
   popupLink.style.display = 'none';
   popupLink.setAttribute('href', '#');
-  popupBox.classList.remove('plaque', 'board');
+  popupBox.classList.remove('plaque', 'board', 'pc', 'scores', 'fan', 'channels', 'wardrobe');
   popupBoard.style.display = 'none';
   popupBoard.textContent = '';
 }
@@ -2008,6 +2195,92 @@ emailSubmit.addEventListener('click', async () => {
 });
 
 // ─────────────────────────────────────────────────────────
+//  STUDIO PC — the studio desk popup: JOIN LIST (the email form above, untouched) | HIGH SCORES.
+//
+//  Sign-up comes first and can never be broken by the scores:
+//   • openEmailPopup() runs FIRST and unchanged, so the form is open before any tab code runs;
+//     the tab setup after it is wrapped in try/catch.
+//   • JOIN LIST is the default every time it opens.
+//   • The leaderboard loads only when HIGH SCORES is clicked, inside try/catch with a timeout.
+//     Any failure shows SCORES OFFLINE in that tab only.
+//  Tabs: click/tap, or ←/→ (not while typing in an input — there the arrows move the cursor).
+// ─────────────────────────────────────────────────────────
+const pcTabJoin   = document.getElementById('pc-tab-join');
+const pcTabScores = document.getElementById('pc-tab-scores');
+let pcToken = 0;          // bumps on every open, so a slow score load can't land in a later popup
+let pcScoresLoaded = false;
+
+function openStudioPC() {
+  openEmailPopup();   // the sign-up popup exactly as before
+  try {
+    pcToken++;
+    pcScoresLoaded = false;
+    popupBox.classList.add('pc');
+    popupIcon.textContent  = '▣';
+    popupTitle.textContent = 'STUDIO PC';
+    setPcTab('join');
+  } catch (e) { console.warn('[TANA.EXE] studio PC tabs failed (join list still works):', e); }
+}
+
+function isStudioPCOpen() { return popupOpen && popupBox.classList.contains('pc'); }
+
+function setPcTab(tab) {
+  const scores = tab === 'scores';
+  popupBox.classList.toggle('scores', scores);
+  pcTabJoin.classList.toggle('on', !scores);
+  pcTabScores.classList.toggle('on', scores);
+  pcTabJoin.setAttribute('aria-selected', String(!scores));
+  pcTabScores.setAttribute('aria-selected', String(scores));
+  if (scores && !pcScoresLoaded) { pcScoresLoaded = true; loadPcScores(); }
+}
+
+function pcScoresMsg(text, cls) {
+  popupBoard.textContent = '';
+  const d = document.createElement('div');
+  d.className = cls || 'pc-offline';
+  d.textContent = text;
+  popupBoard.appendChild(d);
+}
+
+async function loadPcScores() {
+  const my = pcToken;
+  const stillHere = () => my === pcToken && isStudioPCOpen();
+  try {
+    popupBoard.style.display = 'block';
+    pcScoresMsg('LOADING...', 'pc-offline pc-loading');
+    const B = window.TanaBoard;
+    if (!B || typeof B.render !== 'function' || typeof B.fetchTop !== 'function') throw new Error('TanaBoard missing');
+    // TanaBoard.render() swallows its own load errors, so probe the request first (8 s cap).
+    await Promise.race([
+      B.fetchTop('weekly'),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 8000)),
+    ]);
+    if (!stillHere()) return;
+    popupBoard.textContent = '';
+    B.render(popupBoard, {});
+  } catch (e) {
+    console.warn('[TANA.EXE] high scores offline:', e);
+    try { if (stillHere()) { popupBoard.style.display = 'block'; pcScoresMsg('SCORES OFFLINE'); } } catch (_) {}
+    pcScoresLoaded = false;   // clicking the tab again retries
+  }
+}
+
+[pcTabJoin, pcTabScores].forEach(b => b.addEventListener('click', () => {
+  if (!isStudioPCOpen()) return;
+  TanaAudio.play('ui_click');
+  setPcTab(b.dataset.tab);
+}));
+
+window.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  if (!isStudioPCOpen()) return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;   // arrows move the text cursor
+  e.preventDefault();
+  setPcTab(e.key === 'ArrowRight' ? 'scores' : 'join');
+});
+
+// ─────────────────────────────────────────────────────────
 //  DEBUG OVERLAY  — press  `  (backtick, top-left of keyboard)
 //  Shows: green = sprite box, red = collision rect,
 //         yellow = baseY line, cyan = player feet, blue dashes = floor bounds
@@ -2070,19 +2343,15 @@ function markDiskWatched() {
   try { localStorage.setItem(DISK_WATCHED_KEY, '1'); } catch (_) {}
 }
 
-const tvSwitchBtn = document.getElementById('tv-switch-btn');
 let tvVideoId = null;            // the video currently showing in the overlay
 
-// Point the overlay at a video. Shared by openTV and the DISK/TV switch button, so the secret video
-// gets exactly the same load path as the main one (youtube-nocookie embed, loaded a couple of frames
-// after the overlay is visible, same parameters, fallback link kept in step).
+// Point the overlay at a video. Every channel (incl. the secret disk, CH 3 in TV_CHANNELS) goes
+// through here via openTV, so they all get the same load path (youtube-nocookie embed, loaded a
+// couple of frames after the overlay is visible, same parameters, fallback link kept in step).
 function loadTVVideo(videoId) {
   tvVideoId = videoId;
   tvYtLink.href = `https://www.youtube.com/watch?v=${videoId}`;
   if (videoId === SECRET_VIDEO_ID) markDiskWatched();
-  // Switch button: only for disk holders; names the video you'd switch TO.
-  tvSwitchBtn.hidden = !hasDisk();
-  tvSwitchBtn.textContent = videoId === SECRET_VIDEO_ID ? '📺 TV' : '💾 DISK';
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (!tvOpen || tvVideoId !== videoId) return;   // closed (or swapped again) before the embed was due
     tvIframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1&playsinline=1`;
@@ -2098,13 +2367,6 @@ function openTV(videoId) {
   TanaAudio.play('ui_open');
 }
 
-// Swap between the main video and the secret one without closing the overlay (music stays ducked).
-tvSwitchBtn.addEventListener('click', () => {
-  if (!tvOpen || !hasDisk()) return;
-  const mainId = sceneObjects.find(o => o.id === 'tv').videoId;
-  loadTVVideo(tvVideoId === SECRET_VIDEO_ID ? mainId : SECRET_VIDEO_ID);
-});
-
 function closeTV() {
   if (!tvOpen) return;           // ESC calls this unconditionally; safe when already closed
   tvVideoId = null;
@@ -2117,6 +2379,101 @@ function closeTV() {
 }
 
 document.getElementById('tv-close-btn').addEventListener('click', closeTV);
+
+// ─────────────────────────────────────────────────────────
+//  TV CHANNELS popup — [E] at the TV opens this first (rows from TV_CHANNELS in the config).
+//  Up/Down (or W/S) or hover to choose, E / Enter to play, tap a row to play it.
+//  The pick goes to openTV(videoId) unchanged. The disk channel stays ??? until hasDisk();
+//  while the disk is pending (INSERT DISK on the TV prompt) it is pre-selected.
+// ─────────────────────────────────────────────────────────
+let chSel = 0;
+let chRows = [];
+
+function isChannelsOpen() { return popupOpen && popupBox.classList.contains('channels'); }
+function channelLocked(ch) { return !!ch.disk && !hasDisk(); }
+function channelVideoId(ch) { return ch.disk ? SECRET_VIDEO_ID : ch.youtubeId; }
+
+function setChannelSel(i) {
+  chSel = (i + TV_CHANNELS.length) % TV_CHANNELS.length;
+  chRows.forEach((r, j) => r.classList.toggle('sel', j === chSel));
+}
+
+function openChannels() {
+  resetPopupExtras();
+  popupBox.classList.add('channels');
+  popupIcon.textContent  = '📺';
+  popupTitle.textContent = 'CHANNELS';
+  emailWrap.style.display = 'none';
+  popupBody.textContent  = '';
+  const list = document.createElement('div');
+  list.className = 'ch-list';
+  chRows = TV_CHANNELS.map((ch, i) => {
+    const locked = channelLocked(ch);
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'ch-row' + (locked ? ' locked' : '');
+    const num = document.createElement('span');
+    num.className = 'ch-num';
+    num.textContent = 'CH ' + (i + 1);
+    const info = document.createElement('span');
+    info.className = 'ch-info';
+    const title = document.createElement('span');
+    title.className = 'ch-title';
+    title.textContent = locked ? (ch.lockedTitle || '???') : ch.title;
+    if (ch.isNew && !locked) {
+      const badge = document.createElement('span');
+      badge.className = 'ch-new';
+      badge.textContent = 'NEW';
+      title.appendChild(badge);
+    }
+    const sub = document.createElement('span');
+    sub.className = 'ch-sub';
+    // Disk channel: same INSERT DISK wording as the TV prompt while the disk is waiting to be played.
+    sub.textContent = locked ? (ch.lockedSubtitle || '') : (ch.disk && diskPending() ? 'INSERT DISK' : ch.subtitle);
+    info.append(title, sub);
+    row.append(num, info);
+    row.addEventListener('mouseenter', () => setChannelSel(i));
+    row.addEventListener('click', () => { setChannelSel(i); playChannel(); });   // a tap picks + plays
+    list.appendChild(row);
+    return row;
+  });
+  popupBody.appendChild(list);
+  // Default: the waiting disk, else the first NEW channel, else CH 1.
+  let def = diskPending() ? TV_CHANNELS.findIndex(c => c.disk) : -1;
+  if (def < 0) def = TV_CHANNELS.findIndex(c => c.isNew && !channelLocked(c));
+  setChannelSel(def < 0 ? 0 : def);
+  popupOverlay.classList.add('active');
+  popupOpen = true;
+  TanaAudio.play('ui_open');
+}
+
+// Play the highlighted channel. Runs inside the key press / tap, so the new-tab fallback is allowed.
+function playChannel() {
+  const ch = TV_CHANNELS[chSel];
+  if (!ch) return;
+  if (channelLocked(ch)) {
+    TanaAudio.play('ui_click');
+    const row = chRows[chSel];
+    row.classList.remove('nope'); void row.offsetWidth; row.classList.add('nope');   // little shake
+    return;
+  }
+  const id = channelVideoId(ch);
+  // Close the list without its own close sound (the overlay plays ui_open next).
+  popupOverlay.classList.remove('active');
+  popupOpen = false;
+  if (ch.noEmbed) openExternalLink({ url: `https://www.youtube.com/watch?v=${id}`, label: ch.title });
+  else openTV(id);
+}
+
+window.addEventListener('keydown', e => {
+  if (!isChannelsOpen()) return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+  const k = e.key;
+  if (k === 'ArrowUp'   || k === 'w' || k === 'W') { e.preventDefault(); setChannelSel(chSel - 1); }
+  if (k === 'ArrowDown' || k === 's' || k === 'S') { e.preventDefault(); setChannelSel(chSel + 1); }
+  if (k === 'Enter' && !e.repeat) { e.preventDefault(); playChannel(); }
+});
 
 // ─────────────────────────────────────────────────────────
 //  ROOM 2 TRANSITION — retro pixelation dissolve
@@ -2310,12 +2667,14 @@ iBtn.addEventListener('touchcancel', () => iBtn.classList.remove('pressed'));
 function tryInteract() {
   if (roomTransitioning) return;
   if (chrisDlg.open) { advanceChrisDialog(); return; }   // E / mobile [E]: skip typing, continue, or pick
+  if (isChannelsOpen()) { playChannel(); return; }       // E at the CHANNELS list plays the highlighted one
   if (popupOpen) { closePopup(); return; }
   if (tvOpen)    { closeTV();    return; }
   const obj = getNearbyObject();
   if (!obj) return;
-  if (obj.action === 'video')         openTV(diskPending() ? SECRET_VIDEO_ID : obj.videoId);
-  if (obj.action === 'email')         openEmailPopup();
+  if (obj.action === 'video')         openChannels();   // CHANNELS list first; it calls openTV(videoId)
+  if (obj.action === 'email')         openStudioPC();
+  if (obj.action === 'fan-wall')      openFanWall();
   if (obj.action === 'plaque-info')   openPlaqueInfo();
   if (obj.action === 'tour-dates')    openTourDates();
   if (obj.action === 'scoreboard')    openScoreboard();
@@ -2429,16 +2788,24 @@ function openPlaqueInfo() {
 // ─────────────────────────────────────────────────────────
 let _sharedSb = null;   // the multiplayer Supabase client, handed over by initMultiplayer()
 const DEVICE_ID_KEY = 'device_id';
+let _memDeviceId = null;   // used only if localStorage is unavailable (private mode etc.)
 
+function newDeviceId() {
+  return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+}
+// A random id stored once in localStorage (shared by ticket click counting and the fan wall).
+// Always returns 8–64 chars (fan_messages requires it).
 function getDeviceId() {
   try {
     let id = localStorage.getItem(DEVICE_ID_KEY);
-    if (!id) {
-      id = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+    if (!id || id.length < 8 || id.length > 64) {
+      id = newDeviceId();
       localStorage.setItem(DEVICE_ID_KEY, id);
     }
     return id;
-  } catch (_) { return null; }   // private mode etc. — still count the click, just without a device
+  } catch (_) {
+    return _memDeviceId || (_memDeviceId = newDeviceId());
+  }
 }
 
 function trackTicketClick(link, source) {
@@ -2508,6 +2875,190 @@ function openTourDates() {
 // openTicketLink(TICKET_URL, 'chris') from its tap handler so the click is counted.
 window.openTourDates  = openTourDates;
 window.openTicketLink = openTicketLink;
+
+// ─────────────────────────────────────────────────────────
+//  FAN WALL — sticky notes for Tana (Supabase public.fan_messages)
+//
+//  Uses the game's existing Supabase client (_sharedSb — same project + publishable key as
+//  assets/leaderboard.js). Loads once per open (no realtime): the newest 60 visible notes + a count.
+//  Posting inserts { name, message, device_id }. The checks below mirror the database, which
+//  enforces the same rules (1–80 chars, no links, one note per device per 60 s), so insert errors
+//  are expected now and then and are shown as friendly messages.
+// ─────────────────────────────────────────────────────────
+const FAN_LIMIT        = 60;
+const FAN_MAX_LEN      = 80;
+const FAN_COOLDOWN_MS  = 60 * 1000;
+const FAN_COOLDOWN_KEY = 'tana-fan-last';
+const FAN_LINK_RE      = /(https?:\/\/|www\.|\.com|\.net|\.org|\.io)/i;   // same pattern as the DB's no_links check
+// Short blocklist. Words: whole words after leetspeak cleanup. Roots: also caught inside run-together
+// text ("n i g g a"). Phrases: spam, matched in the lowercased text.
+const FAN_BLOCK_WORDS  = ['fag', 'fags', 'kike', 'kikes', 'spic', 'spics', 'chink', 'chinks', 'coon', 'coons',
+                          'dyke', 'dykes', 'gook', 'gooks', 'beaner', 'beaners', 'tranny', 'trannies', 'retard', 'retards'];
+const FAN_BLOCK_ROOTS  = ['nigg', 'niqq', 'faggot', 'fagot', 'wetback', 'tranny'];
+const FAN_BLOCK_SPAM   = ['onlyfans', 'only fans', 'free money', 'bitcoin', 'crypto', 'telegram', 'whatsapp',
+                          'cashapp', 'cash app', 'click here', 'dm me', 'promo code', 'sub4sub', 'follow me', 'check my page'];
+const FAN_COLORS = 4;     // c0 yellow, c1 pink, c2 mint, c3 blue — in rotation
+
+const fanGrid    = document.getElementById('fan-grid');
+const fanCountEl = document.getElementById('fan-count');
+const fanInput   = document.getElementById('fan-input');
+const fanPin     = document.getElementById('fan-pin');
+const fanCounter = document.getElementById('fan-counter');
+const fanError   = document.getElementById('fan-error');
+let fanToken = 0, fanTotal = 0, fanShown = 0, fanBusy = false;
+
+function fanCooldownLeft() {
+  let last = 0;
+  try { last = parseInt(localStorage.getItem(FAN_COOLDOWN_KEY), 10) || 0; } catch (_) {}
+  return Math.max(0, FAN_COOLDOWN_MS - (Date.now() - last));
+}
+function fanStartCooldown() { try { localStorage.setItem(FAN_COOLDOWN_KEY, String(Date.now())); } catch (_) {} }
+function fanSlowDownMsg(ms) { return `SLOW DOWN, TRY AGAIN IN ${Math.max(1, Math.ceil(ms / 1000))}S`; }
+
+function fanIsBlocked(text) {
+  const lower = text.toLowerCase();
+  if (FAN_BLOCK_SPAM.some(p => lower.replace(/\s+/g, ' ').includes(p))) return true;
+  const clean = lower.replace(/[0@4]/g, c => ({ '0': 'o', '@': 'a', '4': 'a' })[c])
+                     .replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/[5$]/g, 's').replace(/7/g, 't');
+  const words = clean.split(/[^a-z]+/).filter(Boolean);
+  if (words.some(w => FAN_BLOCK_WORDS.includes(w))) return true;
+  const squashed = clean.replace(/[^a-z]/g, '');
+  return FAN_BLOCK_ROOTS.some(r => squashed.includes(r));
+}
+
+// Client check → error text, or '' when OK to send.
+function fanCheck(msg) {
+  if (!msg) return 'WRITE SOMETHING FIRST';
+  if (msg.length > FAN_MAX_LEN) return `${FAN_MAX_LEN} CHARACTERS MAX`;
+  if (FAN_LINK_RE.test(msg)) return 'NO LINKS ALLOWED';
+  if (fanIsBlocked(msg)) return "LET'S KEEP IT LOVE";
+  const left = fanCooldownLeft();
+  if (left > 0) return fanSlowDownMsg(left);
+  return '';
+}
+
+function fanShowError(text) {
+  fanError.textContent = text || '';
+  fanError.style.display = text ? 'block' : 'none';
+}
+function fanSetCount(n) {
+  fanTotal = n;
+  fanCountEl.textContent = n == null ? '' : `${n} MESSAGE${n === 1 ? '' : 'S'}`;
+}
+function fanGridMsg(text) {
+  fanGrid.textContent = '';
+  const d = document.createElement('div');
+  d.className = 'fan-msg';
+  d.textContent = text;
+  fanGrid.appendChild(d);
+}
+function fanUpdateCounter() {
+  const n = fanInput.value.length;
+  fanCounter.textContent = `${n}/${FAN_MAX_LEN}`;
+  fanCounter.classList.toggle('full', n >= FAN_MAX_LEN);
+}
+
+// One sticky note. i = its position in the list (colour + tilt rotate with it).
+function fanNoteEl(row, i) {
+  const note = document.createElement('div');
+  note.className = 'fan-note c' + (i % FAN_COLORS);
+  note.style.setProperty('--tilt', [-2, 1.5, -1, 2.5, 0.5][i % 5] + 'deg');
+  const name = document.createElement('span');
+  name.className = 'fan-name';
+  name.textContent = String(row.name || 'ANON').toUpperCase();
+  const msg = document.createElement('span');
+  msg.textContent = String(row.message || '').toUpperCase();
+  note.append(name, msg);
+  return note;
+}
+
+async function fanLoad() {
+  const my = ++fanToken;
+  fanSetCount(null);
+  fanGridMsg('LOADING...');
+  try {
+    if (!_sharedSb) throw new Error('no supabase client');
+    const { data, count, error } = await _sharedSb
+      .from('fan_messages')
+      .select('id, name, message, created_at', { count: 'exact' })
+      .eq('hidden', false)
+      .order('created_at', { ascending: false })
+      .limit(FAN_LIMIT);
+    if (error) throw error;
+    if (my !== fanToken) return;   // reopened since — a newer load owns the grid
+    fanSetCount(count != null ? count : (data || []).length);
+    fanGrid.textContent = '';
+    fanShown = 0;
+    if (!data || !data.length) { fanGridMsg('NO NOTES YET. BE THE FIRST.'); return; }
+    data.forEach((row, i) => fanGrid.appendChild(fanNoteEl(row, i)));
+    fanShown = data.length;
+  } catch (e) {
+    console.warn('[TANA.EXE] fan wall load failed:', e);
+    if (my === fanToken) { fanSetCount(null); fanGridMsg('WALL OFFLINE. TRY AGAIN LATER.'); }
+  }
+}
+
+async function fanPost() {
+  if (fanBusy) return;
+  const msg = fanInput.value.trim();
+  const problem = fanCheck(msg);
+  if (problem) { fanShowError(problem); return; }
+  if (!_sharedSb) { fanShowError('WALL OFFLINE. TRY AGAIN LATER.'); return; }
+  const name = (String(playerName || '').trim() || 'ANON').slice(0, 16);
+  fanBusy = true;
+  fanPin.disabled = true;
+  fanPin.textContent = '...';
+  fanShowError('');
+  try {
+    const { error } = await _sharedSb.from('fan_messages').insert({ name, message: msg, device_id: getDeviceId() });
+    if (error) throw error;
+    fanStartCooldown();
+    TanaAudio.play('ui_click');
+    fanInput.value = '';
+    fanUpdateCounter();
+    // Newest note goes first in the grid = top right.
+    if (!fanShown) fanGrid.textContent = '';
+    const note = fanNoteEl({ name, message: msg }, fanTotal || 0);   // keeps the colour rotation going
+    note.classList.add('fresh');
+    fanGrid.prepend(note);
+    fanShown++;
+    if (fanShown > FAN_LIMIT) { fanGrid.lastElementChild.remove(); fanShown--; }
+    fanGrid.scrollTop = 0;
+    fanSetCount((fanTotal || 0) + 1);
+  } catch (e) {
+    const text = String((e && (e.message || e.details)) || '').toLowerCase();
+    console.warn('[TANA.EXE] fan wall post failed:', e);
+    if (text.includes('slow down'))      { fanStartCooldown(); fanShowError(fanSlowDownMsg(FAN_COOLDOWN_MS)); }
+    else if (text.includes('no_links'))  fanShowError('NO LINKS ALLOWED');
+    else if (e && e.code === '23514')    fanShowError(`KEEP IT 1-${FAN_MAX_LEN} CHARACTERS`);
+    else                                 fanShowError("COULDN'T PIN IT. TRY AGAIN.");
+  } finally {
+    fanBusy = false;
+    fanPin.disabled = false;
+    fanPin.textContent = 'PIN IT';
+  }
+}
+
+fanInput.addEventListener('input', () => { fanUpdateCounter(); if (fanError.style.display === 'block') fanShowError(''); });
+fanInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fanPost(); } });
+fanPin.addEventListener('click', fanPost);
+
+function openFanWall() {
+  resetPopupExtras();
+  popupBox.classList.add('fan');
+  popupIcon.textContent  = '✎';
+  popupTitle.textContent = 'FAN WALL';
+  popupBody.textContent  = '';
+  emailWrap.style.display = 'none';
+  fanShowError('');
+  fanUpdateCounter();
+  popupOverlay.classList.add('active');
+  popupOpen = true;
+  TanaAudio.play('ui_open');
+  fanLoad();
+}
+// Exported so other features (e.g. Chris) can open it.
+window.openFanWall = openFanWall;
 
 // ─────────────────────────────────────────────────────────
 //  CHRIS — DIALOGUE BOX (Stardew-style: typed text, then choices)
