@@ -1121,6 +1121,7 @@
 /* Signed in: a small player banner (skin frame + verified name + member since) above PLAY. */
 .entry-banner { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 4px 0 6px; text-align: left; }
 .entry-banner canvas {
+  position: static;   /* the global canvas rule is absolute (game canvases): keep this one in the flow */
   flex: none; width: 64px; height: 64px; image-rendering: pixelated; image-rendering: crisp-edges;
   background: rgba(78,204,163,0.06); border: 1px solid #1a3a2a;
 }
@@ -1547,7 +1548,7 @@ function upcomingShows() {
 //  RCKSTRL!VING: embedding checked Dec 2026 (YouTube oEmbed → 200, i.e. embeddable).
 // ─────────────────────────────────────────────────────────
 const TV_CHANNELS = [
-  { title: 'KIN K',        subtitle: 'MUSIC VIDEO',                              youtubeId: 'UQiQ74AbvQ8', isNew: false },
+  { title: 'KIM K',        subtitle: 'MUSIC VIDEO',                              youtubeId: 'UQiQ74AbvQ8', isNew: false },
   { title: 'RCKSTRL!VING', subtitle: 'HXG, TANA & QUAVO · GTA VI: THE ALBUM',    youtubeId: 'PWqLGaWlx0c', isNew: true },
   { title: 'SECRET DISK',  subtitle: 'BONUS VIDEO',                              youtubeId: null,          isNew: false,
     disk: true, lockedTitle: '???', lockedSubtitle: 'FIND THE DISK IN ZOMBIE STREET' },
