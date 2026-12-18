@@ -702,45 +702,62 @@ const WORLD_MARGIN = 20;
 const NIGHT_TINT_COLOR    = '#141c3a';
 const NIGHT_TINT_STRENGTH = 0.5;   // 0..1
 
-// ─────────────────────────────────────────────────────────
-//  ZOMBIE TIERS — plain constants, hand-tune freely.
-//  A is weakest/slowest, C is strongest/fastest. Contact damage isn't
-//  applied yet (no player HP this pass) but is defined now so combat
-//  can read it directly later.
-// ─────────────────────────────────────────────────────────
+// ╔═══════════════════════════════════════════════════════════════════╗
+// ║  ★★★  TWEAK ZONE — WAVES (zombie types, mix, scaling, packs)  ★★★  ║
+// ╚═══════════════════════════════════════════════════════════════════╝
+// Difficulty comes from WHICH zombies arrive and HOW, not from making every
+// zombie tougher. Each type has one job. Keys A / B / C keep their sheets
+// (and THROW.weight: A 1, C 1, B 2).
 const ZOMBIE_TIERS = {
-  A: { hp: 20, speed: 1.5, damage: 5,  color: '#3a4a34', sheet: 'assets/zombieA.png' },
-  B: { hp: 45, speed: 2.0, damage: 10, color: '#4a3a52', sheet: 'assets/zombieB.png' },
-  C: { hp: 90, speed: 2.6, damage: 18, color: '#5c2020', sheet: 'assets/zombieC.png' },
+  A: { name: 'WALKER', hp: 20,  speed: 1.5, damage: 5,  color: '#3a4a34', sheet: 'assets/zombieA.png' }, // the crowd
+  C: { name: 'RUNNER', hp: 35,  speed: 2.6, damage: 10, color: '#5c2020', sheet: 'assets/zombieC.png' }, // punishes standing still
+  B: { name: 'COP',    hp: 110, speed: 1.3, damage: 20, color: '#4a3a52', sheet: 'assets/zombieB.png' }, // the wall
 };
+const SCORE_PER_KILL = { A: 10, C: 25, B: 50 };
 
-// Wave at which each tougher tier first becomes eligible to spawn.
-const WAVE_TIER_B_START = 3;
-const WAVE_TIER_C_START = 6;
-
-// Once unlocked, a tier's share of spawns grows this much per wave
-// beyond its unlock wave, capped so tier A never fully disappears.
-const TIER_WEIGHT_GROWTH = 0.15;
-const TIER_WEIGHT_MAX    = 0.6;
-
-// ── Difficulty scaling — formula-driven, not a hand-written table. ──
+// Zombies per wave — waveZombieCount() (4, 6, then +2 per wave, max 40). The
+// leaderboard check depends on it: leave these alone.
 const ZOMBIE_COUNT_BASE    = 4;   // zombies in wave 1
 const ZOMBIE_COUNT_GROWTH  = 2;   // additional zombies per wave
 const ZOMBIE_COUNT_MAX     = 40;  // hard cap regardless of wave number
+const WAVE_COUNT_OVERRIDES = { 1: 4, 2: 6 };
 
-const ZOMBIE_HP_MULT_GROWTH    = 0.08;  // +8% HP per wave beyond 1
-const ZOMBIE_HP_MULT_MAX       = 2.5;
-const ZOMBIE_SPEED_MULT_GROWTH = 0.02;  // +2% speed per wave beyond 1
-const ZOMBIE_SPEED_MULT_MAX    = 1.6;
-
-// Hand overrides for the first few waves — anything not listed here
-// falls through to the ZOMBIE_COUNT_* formula above.
-const WAVE_COUNT_OVERRIDES = {
-  1: 4,
-  2: 6,
+const WAVES = {
+  // Mix in % as [walker A, runner C, cop B]. Each wave's exact roster is built
+  // from these at wave start and shuffled (no dice per spawn).
+  early: {
+    1: [100, 0, 0], 2: [100, 0, 0], 3: [100, 0, 0],
+    4: [85, 15, 0],                 // first runners
+    5: [65, 35, 0],                 // Uzi just unlocked
+    6: [85, 5, 10],                 // first cops
+    7: [60, 30, 10],
+    8: [75, 10, 15],
+  },
+  // From wave 9 the recipes repeat every 5 waves (9, 14, 19… = HORDE).
+  cycleFrom: 9,
+  cycle: [
+    { name: 'HORDE',    mix: [90, 10, 0],  horde: true },   // shotgun just unlocked: lots of walkers, fast, 1-2 edges
+    { name: 'MIX',      mix: [60, 25, 15] },
+    { name: 'RUSH',     mix: [40, 60, 0] },
+    { name: 'BLOCKADE', mix: [65, 5, 30] },                 // Draco just unlocked
+    { name: 'MIX',      mix: [60, 25, 15] },
+  ],
+  // Waves 9 → 30: every recipe except HORDE moves up to `points` from walkers,
+  // half to runners, half to cops. Stays there after 30.
+  drift: { from: 9, to: 30, points: 15 },
+  // HP ×: +5% per wave up to 1.75, then from wave 31 ×1.02 per wave (no cap).
+  hp: { perWave: 0.05, max: 1.75, compoundFrom: 31, compound: 1.02 },
+  // Speed ×: +1.5% per wave, max 1.3 — runners catch a player who is firing
+  // (4.5 × 0.7 = 3.15 < 2.6 × 1.3 = 3.38), never one who is running (4.5).
+  speed: { perWave: 0.015, max: 1.3 },
+  // Damage doesn't scale.
+  // Gap between spawns: 900 ms − 12.5 ms per wave, never below 500. HORDE × 0.7.
+  gap: { base: 900, perWave: 12.5, min: 500, hordeMult: 0.7 },
+  // Packs arrive from ONE edge, members ~60-90 px apart. The next pack comes
+  // pack size × gap later, so the average flow matches the gap above.
+  packs: [ { upTo: 3, min: 1, max: 1 }, { upTo: 8, min: 2, max: 3 }, { upTo: Infinity, min: 4, max: 6 } ],
+  packSpread: [60, 90],
 };
-
-const SPAWN_INTERVAL = 900;   // ms between individual zombie spawns during a wave
 
 const WAVE_INTRO_DURATION = 2200; // ms the "WAVE N" banner is shown
 const WAVE_CLEAR_DURATION = 2500; // ms countdown after the last zombie is gone
@@ -946,6 +963,47 @@ const DROPS = {
   },
 };
 
+// ╔═══════════════════════════════════════════════════════════════════╗
+// ║  ★★★  TWEAK ZONE — VAN (Tana & Chris's black Sprinter)  ★★★        ║
+// ╚═══════════════════════════════════════════════════════════════════╝
+// Its path flashes on the road for warnMs, then it drives through at `speed`
+// and throws everything whose feet are inside its footprint (THROW does the
+// flying: push = force / THROW.weight, capped at THROW.maxPush). Only one van
+// ever exists; at most one more path can be flashing / waiting. All timing
+// runs on gameMs (update dt), like the grenades.
+const VAN = {
+  warnMs:       2500,
+  fastFlashMs:  700,       // flashing speeds up for the last this-many ms of the warning
+  speed:        1700,      // px/s
+  laneW:        200,       // width of the flashing warning strip
+  playerDamage: 40,
+  zombieDamage: 250,
+  force:        900,
+  gapMs:        300,       // after a van has left the map, the next one waits at least this long
+  firstWave:    6,
+  scoreFactor:  0.5,       // van kills: half score (still counted in runKills, drops as normal)
+  sideways:     0.55,      // throw direction = driving direction + this much away from its centre line
+  // vans per wave: waves 6-9 → 1, 10-14 → 2, 15-19 → 3, 20+ → one about every `everyMs`
+  perWave(n) { return n < this.firstWave ? 0 : n <= 9 ? 1 : n <= 14 ? 2 : n <= 19 ? 3 : Infinity; },
+  everyMs:      10000,
+  minLeadMs:    3000,      // no warning in a wave's first this-many ms of ACTIVE
+  // Road lanes (centre lines), checked clear of poles, hydrants, machines and buildings.
+  laneY: [810, 1045],                // horizontal lanes
+  laneX: [1254, 1481, 1708, 1935],   // vertical lanes
+  lChance:      0.35,      // share of L paths (one horizontal + one vertical, turning where they cross)
+  nearChance:   0.5,       // share of paths that prefer the lanes nearest the player
+  offMap:       400,       // paths start / end this far outside the map (the whole sprite is off it)
+  // Sprites: always drawn at drawW × drawH game px (any file size works); body centred left↔right,
+  // tyres touch the ground tyreFromBottom px above the bottom edge.
+  drawW: 480, drawH: 272, tyreFromBottom: 8,
+  // Footprint that hits people — the strip around the wheels, centred on the lane; tyres on its bottom edge.
+  footSide: { w: 440, h: 90 },       // driving left / right
+  footFront: { w: 180, h: 150 },     // driving up / down
+  bounceMs:     90,        // 2 px bounce period
+  shake:        { near: 320, amp: 12, ms: 350 }, // passing within `near` px of the player
+  engineHearPx: 1500,      // engine loop fades to silence at this distance
+};
+
 // Per-tier knockback is the approximate total px a zombie travels over
 // KNOCKBACK_STAGGER_DURATION (see applyZombieKnockback) — A/B (weakest/mid)
 // get shoved the most, C (toughest) barely budges.
@@ -1120,7 +1178,6 @@ const PLAYER_MAX_HP          = 100;
 const PLAYER_INVULN_DURATION = 700; // ms of i-frames after taking a hit
 const PLAYER_KNOCKBACK       = 34;  // px shoved away from the zombie on hit
 
-const SCORE_PER_KILL = { A: 10, B: 25, C: 60 }; // more points for tougher tiers
 const SCORE_WAVE_CLEAR_BONUS = 50;              // flat bonus per wave cleared
 
 // ─────────────────────────────────────────────────────────
@@ -1339,6 +1396,12 @@ const vendingImg = loadImg('assets/vendingmachine_game.png');
 // Grenade machine art — its own file once it exists; until then the health machine's art.
 const VENDING_GRENADE_SHEET = 'assets/vendingmachine_grenade.png';
 const vendingGrenadeImg = loadImg(VENDING_GRENADE_SHEET);
+// Van sprites (any size — always drawn at VAN.drawW × VAN.drawH). Missing → drawn black box.
+const vanImgs = {
+  side:  loadImg('assets/vanSide.png'),   // facing right (mirrored for left)
+  front: loadImg('assets/vanFront.png'),  // driving down
+  back:  loadImg('assets/vanBack.png'),   // driving up
+};
 // Throwable sprites (THROWABLES[kind].sprite). Missing → drawn placeholder (drawThrowableIcon).
 const throwableImgs = {};
 for (const k in THROWABLES) throwableImgs[k] = loadImg(THROWABLES[k].sprite);
@@ -1766,29 +1829,116 @@ function pickSpawnPoint() {
   return { x: WORLD_W / 2 - PW / 2, y: WORLD_MARGIN }; // known-open middle of the top edge
 }
 
-// Weighted tier pick — A always eligible, B/C phase in from their unlock
-// wave and grow louder each wave after that, capped so A never vanishes.
-function pickTier(wave) {
-  const wA = 1;
-  const wB = wave >= WAVE_TIER_B_START ? Math.min(TIER_WEIGHT_MAX, TIER_WEIGHT_GROWTH * (wave - WAVE_TIER_B_START + 1)) : 0;
-  const wC = wave >= WAVE_TIER_C_START ? Math.min(TIER_WEIGHT_MAX, TIER_WEIGHT_GROWTH * (wave - WAVE_TIER_C_START + 1)) : 0;
-  const r = Math.random() * (wA + wB + wC);
-  if (r < wA) return 'A';
-  if (r < wA + wB) return 'B';
-  return 'C';
+// ── WAVE ROSTER + PACKS (constants: the WAVES block) ──
+// The recipe for wave n: its name (from wave 9) and its [walker, runner, cop] %.
+function waveRecipe(n) {
+  if (n < WAVES.cycleFrom) return { name: null, mix: (WAVES.early[n] || WAVES.early[WAVES.cycleFrom - 1]).slice(), horde: false };
+  const r = WAVES.cycle[(n - WAVES.cycleFrom) % WAVES.cycle.length];
+  const mix = r.mix.slice();
+  if (!r.horde) {                       // drift: walkers → half runners, half cops
+    const D = WAVES.drift, d = D.points * Math.max(0, Math.min(1, (n - D.from) / (D.to - D.from)));
+    mix[0] -= d; mix[1] += d / 2; mix[2] += d / 2;
+  }
+  return { name: r.name, mix, horde: !!r.horde };
+}
+// Exact counts from the % (largest remainder), shuffled. Before the cycle (waves 1-8)
+// any type with a share above 0 gets at least one, so the first runner and cop waves
+// always have one; later recipes are left exactly as the % say.
+function buildWaveRoster(n) {
+  const total = waveZombieCount(n), mix = waveRecipe(n).mix, tiers = ['A', 'C', 'B'];
+  const raw = mix.map(p => p / 100 * total);
+  const cnt = raw.map(Math.floor);
+  let left = total - cnt.reduce((a, b) => a + b, 0);
+  raw.map((r, i) => [r - Math.floor(r), i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left > 0) { cnt[i]++; left--; } });
+  if (n < WAVES.cycleFrom) for (let i = 1; i < 3; i++) if (mix[i] > 0 && cnt[i] === 0 && cnt[0] > 1) { cnt[i]++; cnt[0]--; }
+  const roster = [];
+  cnt.forEach((c, i) => { for (let k = 0; k < c; k++) roster.push(tiers[i]); });
+  for (let i = roster.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [roster[i], roster[j]] = [roster[j], roster[i]]; }
+  return roster;
+}
+function waveHpMult(n) {
+  const H = WAVES.hp, base = Math.min(H.max, 1 + H.perWave * (n - 1));
+  return n >= H.compoundFrom ? base * Math.pow(H.compound, n - H.compoundFrom + 1) : base;
+}
+function waveSpeedMult(n) { return Math.min(WAVES.speed.max, 1 + WAVES.speed.perWave * (n - 1)); }
+function waveSpawnGap(n) {
+  const G = WAVES.gap, g = Math.max(G.min, G.base - G.perWave * (n - 1));
+  return waveRecipe(n).horde ? g * G.hordeMult : g;
+}
+function wavePackSize(n) {
+  const P = WAVES.packs.find(p => n <= p.upTo);
+  return P.min + Math.floor(Math.random() * (P.max - P.min + 1));
 }
 
-function spawnZombie(tier, wave) {
+// Edges clockwise (neighbours are ±1): 0 top, 1 right, 2 bottom, 3 left.
+// A sprite top-left on that edge, `t` 0..1 along it, `inset` px inward.
+function edgeSpot(edge, t, inset) {
+  const m = WORLD_MARGIN;
+  if (edge === 0) return { x: m + t * (WORLD_W - 2 * m - PW), y: m + inset };
+  if (edge === 2) return { x: m + t * (WORLD_W - 2 * m - PW), y: WORLD_H - m - PH - inset };
+  if (edge === 3) return { x: m + inset, y: m + t * (WORLD_H - 2 * m - PH) };
+  return { x: WORLD_W - m - PW - inset, y: m + t * (WORLD_H - 2 * m - PH) };
+}
+function edgeLength(edge) { return edge % 2 === 0 ? WORLD_W - 2 * WORLD_MARGIN - PW : WORLD_H - 2 * WORLD_MARGIN - PH; }
+
+// Spawn state for the wave in progress (set by startWave).
+let waveRoster = [], waveNextPackAt = 0, waveLastEdge = -1, waveHordeEdges = null;
+
+function nextPackEdge() {
+  if (waveHordeEdges) return waveHordeEdges[Math.floor(Math.random() * waveHordeEdges.length)];
+  let e;
+  do { e = Math.floor(Math.random() * 4); } while (e === waveLastEdge);   // never the same edge twice in a row
+  return e;
+}
+
+// One pack from one edge: members spread ~60-90 px apart along it, each on its
+// own free spot (not inside a building or another zombie). Returns how many spawned.
+function spawnPack() {
+  const want = Math.min(wavePackSize(waveNumber), waveRoster.length, waveTotalCount - waveSpawnedCount);
+  if (want <= 0) return 0;
+  const edge = nextPackEdge();
+  waveLastEdge = edge;
+  const len = edgeLength(edge);
+  let anchor = null;
+  for (let i = 0; i < 25 && !anchor; i++) {
+    const t = Math.random(), p = edgeSpot(edge, t, 0);
+    if (!wouldCollide(p.x, p.y)) anchor = t;
+  }
+  if (anchor === null) anchor = Math.random();
+  // Members walk outward from the anchor, alternating sides, 60-90 px apart. A side
+  // that runs into a building or off the edge is closed; a spot taken by another
+  // zombie is skipped. Nobody is moved to another edge (a horde stays on its edges).
+  let spawned = 0, side = 1;
+  const reach = { '1': 0, '-1': 0 }, open = { '1': true, '-1': true };
+  for (let k = 0; k < want; k++) {
+    let spot = null;
+    if (k === 0) { const p = edgeSpot(edge, anchor, Math.random() * 30); if (!wouldCollide(p.x, p.y)) spot = p; }
+    for (let tries = 0; tries < 12 && !spot && (open['1'] || open['-1']); tries++) {
+      if (!open[side]) side = -side;
+      reach[side] += WAVES.packSpread[0] + Math.random() * (WAVES.packSpread[1] - WAVES.packSpread[0]);
+      const t = anchor + side * reach[side] / len;
+      const p = t >= 0 && t <= 1 ? edgeSpot(edge, t, Math.random() * 30) : null;
+      if (!p || hitsStatic(p.x, p.y)) open[side] = false;          // building or the end of the edge
+      else if (!wouldCollide(p.x, p.y)) spot = p;                   // else another zombie is there: keep walking
+      side = -side;                                                 // alternate so the pack stays centred
+    }
+    if (!spot) continue;                 // no room this time: it waits in the roster for the next pack
+    zombies.push(spawnZombie(waveRoster.shift(), waveNumber, spot));
+    waveSpawnedCount++;
+    spawned++;
+  }
+  return spawned;
+}
+
+function spawnZombie(tier, wave, spot) {
   const base = ZOMBIE_TIERS[tier];
-  const hpMult    = Math.min(ZOMBIE_HP_MULT_MAX,    1 + ZOMBIE_HP_MULT_GROWTH    * (wave - 1));
-  const speedMult = Math.min(ZOMBIE_SPEED_MULT_MAX, 1 + ZOMBIE_SPEED_MULT_GROWTH * (wave - 1));
-  const spawn = pickSpawnPoint();
-  const hp = base.hp * hpMult;
+  const spawn = spot || pickSpawnPoint();
+  const hp = base.hp * waveHpMult(wave);
   return {
     tier,
     x: spawn.x, y: spawn.y,
     hp, maxHp: hp,
-    speed: base.speed * speedMult,
+    speed: base.speed * waveSpeedMult(wave),
     damage: base.damage,
     facing: 'down',
     animFrame: 0, animTick: 0,
@@ -1893,7 +2043,8 @@ function updateZombie(z, dt) {
 
 // `water` (hose ticks): non-lethal hits skip the blood/decal/flash/shake/sound
 // and only update the number + hp bar — the hose has its own splash FX.
-function damageZombie(z, dmg, shotAngle, water) {
+// scoreFactor (optional, default 1): share of SCORE_PER_KILL a kill pays (the van pays half).
+function damageZombie(z, dmg, shotAngle, water, scoreFactor = 1) {
   z.hp -= dmg;
   if (z.hp > 0) {
     // Slight delay so the hit lands after the gunshot instead of under it.
@@ -1909,7 +2060,7 @@ function damageZombie(z, dmg, shotAngle, water) {
   runKills++;
   TanaAudio.play('zombie_death');
   TanaAudio.play('score_tick');
-  addScore(SCORE_PER_KILL[z.tier] || 0);
+  addScore(Math.round((SCORE_PER_KILL[z.tier] || 0) * scoreFactor));
   addEffect({
     type: 'death',
     x: z.x + PW / 2, y: z.y + FEET_OY + FEET_H / 2,
@@ -2811,6 +2962,258 @@ function resetThrowables() {
 }
 
 // ─────────────────────────────────────────────────────────
+//  VAN — Tana & Chris's Sprinter (constants: the VAN block). A path flashes
+//  on the road (vanWarn), then the van drives it (van). Only one van ever
+//  exists; the next path may flash while it drives and leaves once its own
+//  warning is done AND the last van has been gone gapMs. Hits reuse THROW
+//  (throwZombie / applyPlayerDamage) exactly like explodeThrowable.
+//  All timing on gameMs.
+// ─────────────────────────────────────────────────────────
+let van        = null;   // { path, s, cx, cy, dir, leg, hit: Set, shook, voice }
+let vanWarn    = null;   // { path, born } — the next path, flashing on the road
+let vanLeftAt  = -1e9;   // gameMs the last van left the map
+let vanLastKey = null;   // never the same path twice in a row
+const vanPlan  = { wave: 0, activeMs: 0, times: [], nextAt: Infinity }; // this wave's warning schedule
+const skidMarks = [];    // { x, y, inX, inY, outX, outY, born } — performance.now(), fade like blood decals
+const SKID_MAX  = 6;
+
+const VAN_DIRS = { right: { x: 1, y: 0 }, left: { x: -1, y: 0 }, down: { x: 0, y: 1 }, up: { x: 0, y: -1 } };
+const vanHoriz = dir => dir === 'left' || dir === 'right';
+
+function vanLeg(dir, x0, y0, x1, y1) { return { dir, x0, y0, x1, y1, len: Math.hypot(x1 - x0, y1 - y0) }; }
+function vanHLeg(y, dir, fromX, toX) { return vanLeg(dir, fromX, y, toX, y); }
+function vanVLeg(x, dir, fromY, toY) { return vanLeg(dir, x, fromY, x, toY); }
+
+// One random path: a full lane (~65%) or an L turning where a horizontal and a
+// vertical lane cross (~35%). Starts and ends VAN.offMap outside the map.
+function buildVanPath(preferNear) {
+  const o = VAN.offMap, W = WORLD_W, H = WORLD_H;
+  const pc = feetCenter(player);
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  const nearest = (arr, v) => arr.reduce((b, a) => Math.abs(a - v) < Math.abs(b - v) ? a : b);
+  const ly = preferNear ? nearest(VAN.laneY, pc.y) : pick(VAN.laneY);
+  const lx = preferNear ? nearest(VAN.laneX, pc.x) : pick(VAN.laneX);
+  const coin = () => Math.random() < 0.5;
+  let legs;
+  if (Math.random() >= VAN.lChance) {
+    // Straight: near → whichever of the two near lanes is closer to the player.
+    const horiz = preferNear ? Math.abs(ly - pc.y) <= Math.abs(lx - pc.x) : coin();
+    if (horiz) legs = [coin() ? vanHLeg(ly, 'right', -o, W + o) : vanHLeg(ly, 'left', W + o, -o)];
+    else       legs = [coin() ? vanVLeg(lx, 'down', -o, H + o) : vanVLeg(lx, 'up', H + o, -o)];
+  } else if (coin()) {
+    // Horizontal in, turn, vertical out.
+    const fromLeft = coin(), goDown = coin();
+    legs = [fromLeft ? vanHLeg(ly, 'right', -o, lx) : vanHLeg(ly, 'left', W + o, lx),
+            goDown ? vanVLeg(lx, 'down', ly, H + o) : vanVLeg(lx, 'up', ly, -o)];
+  } else {
+    // Vertical in, turn, horizontal out.
+    const fromTop = coin(), goRight = coin();
+    legs = [fromTop ? vanVLeg(lx, 'down', -o, ly) : vanVLeg(lx, 'up', H + o, ly),
+            goRight ? vanHLeg(ly, 'right', lx, W + o) : vanHLeg(ly, 'left', lx, -o)];
+  }
+  const key = legs.map(l => l.dir + (vanHoriz(l.dir) ? 'y' + l.y0 : 'x' + l.x0)).join('>');
+  return { legs, key, len: legs.reduce((a, l) => a + l.len, 0) };
+}
+function chooseVanPath() {
+  const preferNear = Math.random() < VAN.nearChance;
+  let p;
+  for (let i = 0; i < 30; i++) {
+    p = buildVanPath(preferNear && i < 15);    // near lanes can't vary much — fall back to any lane
+    if (p.key !== vanLastKey) break;
+  }
+  vanLastKey = p.key;
+  return p;
+}
+
+// Centre of the footprint and the driving direction at distance s along the path.
+function vanPointAt(path, s) {
+  let left = s;
+  for (let i = 0; i < path.legs.length; i++) {
+    const l = path.legs[i];
+    if (left <= l.len || i === path.legs.length - 1) {
+      const f = l.len ? Math.min(1, left / l.len) : 0;
+      return { x: l.x0 + (l.x1 - l.x0) * f, y: l.y0 + (l.y1 - l.y0) * f, dir: l.dir, leg: i };
+    }
+    left -= l.len;
+  }
+}
+// The strip around the wheels that hits people (centred on the lane; tyres on its bottom edge).
+function vanFootRect(cx, cy, dir) {
+  const f = vanHoriz(dir) ? VAN.footSide : VAN.footFront;
+  return { x: cx - f.w / 2, y: cy - f.h / 2, w: f.w, h: f.h };
+}
+// The flashing warning strip for one leg (laneW wide, running the leg's length, plus half
+// a lane past each end so an L's two strips close the corner).
+function vanLegStrip(l) {
+  const hw = VAN.laneW / 2;
+  return vanHoriz(l.dir)
+    ? { x: Math.min(l.x0, l.x1) - hw, y: l.y0 - hw, w: Math.abs(l.x1 - l.x0) + VAN.laneW, h: VAN.laneW }
+    : { x: l.x0 - hw, y: Math.min(l.y0, l.y1) - hw, w: VAN.laneW, h: Math.abs(l.y1 - l.y0) + VAN.laneW };
+}
+
+function startVanWarning(path) {
+  vanWarn = { path, born: gameMs };
+  TanaAudio.play('van_horn');
+}
+function launchVan() {
+  const path = vanWarn.path;
+  vanWarn = null;
+  const p = vanPointAt(path, 0);
+  van = { path, s: 0, cx: p.x, cy: p.y, dir: p.dir, leg: 0, hit: new Set(), shook: false,
+          voice: TanaAudio.startLoop('van_engine') };
+  if (van.voice && van.voice.setVolume) van.voice.setVolume(0);
+}
+function stopVanEngine() {
+  if (van && van.voice) { van.voice.stop(120); van.voice = null; }
+}
+
+// This wave's warnings, spread over the wave instead of all at the start.
+function planVanWave() {
+  vanPlan.wave = waveNumber; vanPlan.activeMs = 0; vanPlan.times = []; vanPlan.nextAt = Infinity;
+  const n = VAN.perWave(waveNumber);
+  if (!n) return;
+  if (n === Infinity) { vanPlan.nextAt = VAN.minLeadMs + Math.random() * 3000; return; }
+  const L = waveTotalCount * waveSpawnGap(waveNumber) + 8000; // ≈ spawn phase + mopping up
+  for (let i = 0; i < n; i++) {
+    vanPlan.times.push(VAN.minLeadMs + (L - VAN.minLeadMs) * (i + 0.2 + 0.6 * Math.random()) / n);
+  }
+}
+
+// Per update(), after updateThrowables (gameMs is already advanced).
+function updateVans(dt) {
+  const dtMs = dt * 16.667;
+  // ── schedule: only while the wave is ACTIVE and zombies remain ──
+  if (gameStarted && waveState === 'ACTIVE') {
+    if (vanPlan.wave !== waveNumber) planVanWave();
+    vanPlan.activeMs += dtMs;
+    const remaining = zombies.length + Math.max(0, waveTotalCount - waveSpawnedCount);
+    if (remaining > 0 && !vanWarn) {
+      if (vanPlan.times.length && vanPlan.activeMs >= vanPlan.times[0]) {
+        vanPlan.times.shift();
+        startVanWarning(chooseVanPath());
+      } else if (vanPlan.activeMs >= vanPlan.nextAt) {
+        vanPlan.nextAt = vanPlan.activeMs + VAN.everyMs * (0.85 + Math.random() * 0.3);
+        startVanWarning(chooseVanPath());
+      }
+    }
+  }
+  // ── the waiting path leaves once its warning is done and the road is clear ──
+  if (vanWarn && !van && gameMs - vanWarn.born >= VAN.warnMs && gameMs - vanLeftAt >= VAN.gapMs) launchVan();
+  if (van) driveVan(dtMs);
+}
+
+function driveVan(dtMs) {
+  const v = van;
+  const total = VAN.speed * dtMs / 1000;
+  const steps = Math.max(1, Math.ceil(total / 40));        // sub-steps: nothing is skipped at high speed / big dt
+  for (let i = 0; i < steps; i++) {
+    v.s = Math.min(v.path.len, v.s + total / steps);
+    const p = vanPointAt(v.path, v.s);
+    if (p.leg !== v.leg) addSkidMarks(v.path, v.leg, p.leg);   // the L turn
+    v.cx = p.x; v.cy = p.y; v.dir = p.dir; v.leg = p.leg;
+    vanHits(v);
+  }
+  // dust behind it, shake when it passes near the player, engine volume by distance
+  vanDust(v);
+  const pc = feetCenter(player), r = vanFootRect(v.cx, v.cy, v.dir);
+  const nx = Math.max(r.x, Math.min(pc.x, r.x + r.w)), ny = Math.max(r.y, Math.min(pc.y, r.y + r.h));
+  const dist = Math.hypot(pc.x - nx, pc.y - ny);
+  if (!v.shook && dist <= VAN.shake.near) { v.shook = true; addScreenShake(VAN.shake.amp, VAN.shake.ms); }
+  if (v.voice && v.voice.setVolume) v.voice.setVolume(Math.pow(Math.max(0, 1 - dist / VAN.engineHearPx), 1.5));
+  if (v.s >= v.path.len) {             // off the map on the far side
+    stopVanEngine();
+    van = null;
+    vanLeftAt = gameMs;
+  }
+}
+
+// Everyone whose feet are inside the footprint — once per body per pass.
+function vanHits(v) {
+  const r = vanFootRect(v.cx, v.cy, v.dir), d = VAN_DIRS[v.dir], horiz = vanHoriz(v.dir);
+  const inside = c => c.x >= r.x && c.x <= r.x + r.w && c.y >= r.y && c.y <= r.y + r.h;
+  // Driving direction + a sideways part away from the van's centre line.
+  const throwDir = c => {
+    let side = horiz ? Math.sign(c.y - v.cy) : Math.sign(c.x - v.cx);
+    if (!side) side = Math.random() < 0.5 ? -1 : 1;
+    const tx = d.x + (horiz ? 0 : side * VAN.sideways), ty = d.y + (horiz ? side * VAN.sideways : 0);
+    const len = Math.hypot(tx, ty);
+    return { x: tx / len, y: ty / len };
+  };
+  for (const z of zombies.slice()) {                // damageZombie splices `zombies`
+    if (v.hit.has(z)) continue;
+    const c = feetCenter(z);
+    if (!inside(c)) continue;
+    v.hit.add(z);
+    const t = throwDir(c);
+    throwZombie(z, t.x, t.y, pushFromForce(z, VAN.force));       // throw first: a killed body flies too
+    damageZombie(z, VAN.zombieDamage, Math.atan2(t.y, t.x), false, VAN.scoreFactor);
+    TanaAudio.play('van_hit');
+  }
+  if (!v.hit.has(player) && !gameOver) {
+    const c = feetCenter(player);
+    if (inside(c)) {
+      v.hit.add(player);
+      const t = throwDir(c);
+      // applyPlayerDamage throws AWAY from its source: put the source behind the player along t.
+      // Flying / down / just-got-up still block it (inside applyPlayerDamage); contact i-frames don't.
+      applyPlayerDamage(VAN.playerDamage, { x: player.x - t.x * 100, y: player.y - t.y * 100 }, pushFromForce(player, VAN.force));
+      TanaAudio.play('van_hit');
+    }
+  }
+}
+
+// Grey dust puffs behind the rear wheels (shared particle list, rising instead of falling).
+const VAN_DUST_COLORS = ['#8a8580', '#6f6a66', '#a39d96'];
+function vanDust(v) {
+  const sx = wx(v.cx), sy = wy(v.cy);
+  if (sx < -400 || sx > VIEW_W + 400 || sy < -400 || sy > VIEW_H + 400) return;
+  const d = VAN_DIRS[v.dir], r = vanFootRect(v.cx, v.cy, v.dir);
+  // rear wheels: the back end when driving sideways, the top edge driving down, the bottom edge driving up
+  const backX = v.cx - d.x * (r.w / 2), backY = v.dir === 'down' ? r.y + 8 : r.y + r.h - 4;
+  const now = performance.now();
+  for (let i = 0; i < 3; i++) {
+    const spread = (Math.random() * 2 - 1);
+    capPush(bloodParticles, {
+      x0: backX + (vanHoriz(v.dir) ? 0 : spread * r.w * 0.45),
+      y0: backY + (vanHoriz(v.dir) ? spread * 10 : 0),
+      vx: -d.x * (0.05 + Math.random() * 0.08) + (Math.random() * 2 - 1) * 0.03,
+      vy: -d.y * (0.05 + Math.random() * 0.08) - 0.02 - Math.random() * 0.03,
+      size: 3 + Math.floor(Math.random() * 4), born: now, life: 380 + Math.random() * 300,
+      color: VAN_DUST_COLORS[Math.floor(Math.random() * VAN_DUST_COLORS.length)], g: -0.00003,
+    }, HIT_FX.particleMax);
+  }
+}
+
+function addSkidMarks(path, fromLeg, toLeg) {
+  const a = path.legs[fromLeg], b = path.legs[toLeg];
+  capPush(skidMarks, { x: a.x1, y: a.y1, inX: VAN_DIRS[a.dir].x, inY: VAN_DIRS[a.dir].y,
+                       outX: VAN_DIRS[b.dir].x, outY: VAN_DIRS[b.dir].y, born: performance.now() }, SKID_MAX);
+  addScreenShake(4, 120);
+}
+
+// DEV (key 2): a van now. Pressed again while one drives, the next path flashes and waits (the queue).
+function devStartVan() { if (!vanWarn) startVanWarning(chooseVanPath()); }
+
+// DEV key 3: jump to the next wave with the weapons you'd have by then. Clears living
+// zombies, dead bodies, the van and its warnings first.
+function devNextWave() {
+  if (!gameStarted) return;
+  zombies.length = 0;
+  bodies.length = 0;
+  resetVans();
+  const next = waveNumber + 1;
+  for (let w = 1; w < next; w++) checkWeaponUnlocks(w);   // weapons unlock on clearing their wave
+  startWave(next);
+}
+
+function resetVans() {
+  stopVanEngine();
+  van = null; vanWarn = null; vanLeftAt = -1e9; vanLastKey = null; skidMarks.length = 0;
+  vanPlan.wave = 0; vanPlan.activeMs = 0; vanPlan.times = []; vanPlan.nextAt = Infinity;
+}
+window.addEventListener('pagehide', stopVanEngine);   // leaving the page: the engine loop stops
+
+// ─────────────────────────────────────────────────────────
 //  PLAYER HP — zombie contact damage + knockback + i-frames
 // ─────────────────────────────────────────────────────────
 
@@ -3416,7 +3819,6 @@ let waveState        = 'INTRO';
 let waveStateSince   = 0;
 let waveTotalCount   = 0;
 let waveSpawnedCount = 0;
-let lastSpawnTime    = 0;
 
 // ─────────────────────────────────────────────────────────
 //  MUSIC TEMPO — three pre-rendered versions of the loop (assets/music/, played by audio.js; the
@@ -3535,7 +3937,12 @@ function startWave(n) {
   waveStateSince   = performance.now();
   waveTotalCount   = waveZombieCount(n);
   waveSpawnedCount = 0;
-  lastSpawnTime    = 0;
+  // This wave's exact roster (shuffled) and pack state.
+  waveRoster       = buildWaveRoster(n);
+  waveNextPackAt   = 0;
+  waveLastEdge     = -1;
+  const e0 = Math.floor(Math.random() * 4);
+  waveHordeEdges   = waveRecipe(n).horde ? (Math.random() < 0.5 ? [e0] : [e0, (e0 + (Math.random() < 0.5 ? 1 : 3)) % 4]) : null;
 }
 
 function updateWave() {
@@ -3547,10 +3954,10 @@ function updateWave() {
       waveStateSince = now;
     }
   } else if (waveState === 'ACTIVE') {
-    if (waveSpawnedCount < waveTotalCount && now - lastSpawnTime >= SPAWN_INTERVAL) {
-      zombies.push(spawnZombie(pickTier(waveNumber), waveNumber));
-      waveSpawnedCount++;
-      lastSpawnTime = now;
+    // Packs from one edge; the next one comes pack size × gap later.
+    if (waveSpawnedCount < waveTotalCount && waveRoster.length && now >= waveNextPackAt) {
+      const n = spawnPack();
+      waveNextPackAt = now + Math.max(1, n) * waveSpawnGap(waveNumber);
     }
     if (waveSpawnedCount >= waveTotalCount && zombies.length === 0) {
       waveState = 'CLEAR';
@@ -3701,6 +4108,9 @@ window.addEventListener('keydown', e => {
   }
   // DEBUG — +3 grenades (capped at the carry limit).
   if (DEV_MODE && e.key === '1' && !typing) devAddGrenades();
+  // DEBUG — a van now (press again while it drives to test the queue).
+  if (DEV_MODE && e.key === '2' && !typing && !gameOver && !e.repeat) devStartVan();
+  if (DEV_MODE && e.key === '3' && !typing && !gameOver && !e.repeat) devNextWave();
   // Grenade mode: G toggles it; Q (or G) goes back to guns while it's on.
   if ((e.key === 'g' || e.key === 'G') && !e.repeat && !typing && !gameOver) toggleThrowMode('grenade');
   // Manual weapon switch — cycles to the next unlocked weapon.
@@ -4103,6 +4513,7 @@ function update(dt = 1) {
   for (const z of zombies) updateZombie(z, dt);
   updateBodies(dt);
   updateThrowables(dt);   // grenade flights + blasts, drops, the throw preview point
+  updateVans(dt);         // van warnings, queue, driving + hits
   checkZombieContact(performance.now());
 
   // Firing happens after the zombie-update pass above (a kill splices
@@ -4756,6 +5167,161 @@ function drawDrop(d) {
   }
 }
 
+// ─────────────────────────────────────────────────────────
+//  DRAW — VAN (warning strip, skid marks, the van, off-screen arrow)
+// ─────────────────────────────────────────────────────────
+function viewWorldRect() { return { x: cam.x, y: cam.y + CROP_TOP, w: VIEW_W, h: VIEW_H_DYN }; }
+
+// The waiting path flashes on the road: red/yellow hazard strip with chevrons
+// moving the way the van will drive. Faster flashing for the last fastFlashMs
+// (and for as long as it waits for the van in front). Under every character.
+function drawVanWarning() {
+  if (!vanWarn) return;
+  const el = gameMs - vanWarn.born, remain = VAN.warnMs - el;
+  const period = remain <= VAN.fastFlashMs ? 150 : 420;
+  const on = Math.floor(el / (period / 2)) % 2 === 0;
+  const vr = viewWorldRect();
+  ctx.save();
+  for (const l of vanWarn.path.legs) {
+    const st = vanLegStrip(l);
+    // clip to the view so a 4000 px strip costs nothing off screen
+    const x0 = Math.max(st.x, vr.x - 40), x1 = Math.min(st.x + st.w, vr.x + vr.w + 40);
+    const y0 = Math.max(st.y, vr.y - 40), y1 = Math.min(st.y + st.h, vr.y + vr.h + 40);
+    if (x1 <= x0 || y1 <= y0) continue;
+    ctx.fillStyle = on ? 'rgba(233,40,40,0.34)' : 'rgba(233,40,40,0.14)';
+    ctx.fillRect(wx(x0), wy(y0), x1 - x0, y1 - y0);
+    // yellow hazard edges (dashed, moving with the chevrons)
+    const horiz = vanHoriz(l.dir), d = VAN_DIRS[l.dir];
+    const shift = (gameMs * 0.25) % 40;
+    ctx.fillStyle = on ? 'rgba(249,199,79,0.95)' : 'rgba(249,199,79,0.5)';
+    if (horiz) {
+      for (let x = Math.floor(x0 / 40) * 40 - 40 + shift * d.x; x < x1; x += 40) {
+        if (x + 20 < x0) continue;
+        ctx.fillRect(wx(x), wy(st.y), 20, 5); ctx.fillRect(wx(x), wy(st.y + st.h) - 5, 20, 5);
+      }
+    } else {
+      for (let y = Math.floor(y0 / 40) * 40 - 40 + shift * d.y; y < y1; y += 40) {
+        if (y + 20 < y0) continue;
+        ctx.fillRect(wx(st.x), wy(y), 5, 20); ctx.fillRect(wx(st.x + st.w) - 5, wy(y), 5, 20);
+      }
+    }
+    // chevrons along the centre line, moving in the driving direction
+    const gap = 110, size = 30, mv = (gameMs * 0.3) % gap;
+    ctx.strokeStyle = on ? '#ffd23f' : 'rgba(255,210,63,0.55)';
+    ctx.lineWidth = 7; ctx.lineCap = 'square'; ctx.lineJoin = 'miter';
+    // chevron k sits at origin + sgn·(k·gap + mv) along the leg; draw only the ones in the visible span
+    const origin = horiz ? l.x0 : l.y0, sgn = horiz ? d.x : d.y;
+    const tA = ((horiz ? x0 : y0) - origin) * sgn, tB = ((horiz ? x1 : y1) - origin) * sgn;
+    const edge = VAN.laneW / 2;   // keep clear of the leg's ends (an L's two legs meet in the corner)
+    const lo = Math.max(edge, Math.min(tA, tB) - size), hi = Math.min(l.len - edge, Math.max(tA, tB) + size);
+    for (let k = Math.floor((lo - mv) / gap); k <= Math.ceil((hi - mv) / gap); k++) {
+      const along = origin + sgn * (k * gap + mv);
+      const sx = horiz ? wx(along) : wx(l.x0), sy = horiz ? wy(l.y0) : wy(along);
+      const ax = d.x * size / 2, ay = d.y * size / 2;           // half-length along the drive
+      const px = -d.y * size * 0.8, py = d.x * size * 0.8;      // arm spread across it
+      ctx.beginPath();
+      ctx.moveTo(sx - ax - px, sy - ay - py); ctx.lineTo(sx + ax, sy + ay); ctx.lineTo(sx - ax + px, sy - ay + py);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// Tyre marks where the van turned — under every entity, fade out like the blood decals.
+function drawSkidMarks() {
+  const now = performance.now();
+  for (let i = skidMarks.length - 1; i >= 0; i--) {
+    if (now - skidMarks[i].born >= HIT_FX.decalFadeMs) swapRemove(skidMarks, i);
+  }
+  if (!skidMarks.length) return;
+  ctx.save();
+  ctx.lineWidth = 7; ctx.lineCap = 'butt';
+  for (const m of skidMarks) {
+    const a = 0.55 * (1 - (now - m.born) / HIT_FX.decalFadeMs);
+    ctx.strokeStyle = `rgba(14,12,10,${a.toFixed(3)})`;
+    // two tracks, either side of the centre line, curving from the way in to the way out
+    for (const off of [-55, 55]) {
+      const px = -m.inY * off, py = m.inX * off;           // perpendicular to the way in
+      const qx = -m.outY * off, qy = m.outX * off;         // perpendicular to the way out
+      ctx.beginPath();
+      ctx.moveTo(wx(m.x - m.inX * 150 + px), wy(m.y - m.inY * 150 + py));
+      ctx.quadraticCurveTo(wx(m.x + px + qx), wy(m.y + py + qy), wx(m.x + m.outX * 150 + qx), wy(m.y + m.outY * 150 + qy));
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function vanBaseY() { const r = vanFootRect(van.cx, van.cy, van.dir); return r.y + r.h; } // depth sort: the footprint's bottom edge
+
+// The van: shadow, 2 px bounce, sprite at VAN.drawW × VAN.drawH with the
+// tyres on the footprint's bottom edge, night-tinted like everyone else.
+function drawVan() {
+  const v = van, r = vanFootRect(v.cx, v.cy, v.dir), horiz = vanHoriz(v.dir);
+  const W = VAN.drawW, H = VAN.drawH;
+  const gx = wx(v.cx), gy = wy(r.y + r.h);                 // ground point under the tyres
+  if (gx < -W || gx > VIEW_W + W || gy < -40 || gy > VIEW_H + H) return;
+  // shadow on the ground under the body
+  ctx.fillStyle = 'rgba(0,0,0,0.38)';
+  ctx.beginPath(); ctx.ellipse(gx, gy - r.h * 0.35, r.w / 2 + 18, r.h * 0.5 + 6, 0, 0, Math.PI * 2); ctx.fill();
+  const bounce = Math.floor(gameMs / VAN.bounceMs) % 2 ? 2 : 0;
+  const dx = Math.round(gx - W / 2), dy = Math.round(gy - (H - VAN.tyreFromBottom)) - bounce;
+  const img = horiz ? vanImgs.side : (v.dir === 'down' ? vanImgs.front : vanImgs.back);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  if (v.dir === 'left') { ctx.translate(dx + W, dy); ctx.scale(-1, 1); } else ctx.translate(dx, dy);
+  if (_sheetReady(img)) drawNightTinted(img, 0, 0, img.naturalWidth, img.naturalHeight, 0, 0, W, H);
+  else drawVanPlaceholder(horiz ? 'side' : v.dir === 'down' ? 'front' : 'back', W, H);
+  ctx.restore();
+}
+// Missing sprite: a plain black van body with a windshield, in the same 480×272 frame
+// (body centred, tyres VAN.tyreFromBottom above the bottom edge). Drawn facing right / down / up.
+function drawVanPlaceholder(view, W, H) {
+  const ty = H - VAN.tyreFromBottom;
+  ctx.fillStyle = '#16161b';
+  if (view === 'side') {
+    ctx.fillRect(W / 2 - 215, ty - 175, 430, 160);                  // body
+    ctx.fillStyle = '#7f9bb0'; ctx.fillRect(W / 2 + 120, ty - 160, 80, 60);  // windshield (front = right)
+    ctx.fillStyle = '#2b2b33'; ctx.fillRect(W / 2 - 180, ty - 150, 260, 40); // side windows
+    ctx.fillStyle = '#0a0a0c';
+    for (const wxp of [W / 2 - 140, W / 2 + 140]) { ctx.beginPath(); ctx.arc(wxp, ty - 20, 22, 0, Math.PI * 2); ctx.fill(); }
+  } else {
+    ctx.fillRect(W / 2 - 95, ty - 250, 190, 236);
+    ctx.fillStyle = view === 'front' ? '#7f9bb0' : '#2b2b33';
+    ctx.fillRect(W / 2 - 75, ty - 225, 150, view === 'front' ? 70 : 55);    // windshield / rear window
+    ctx.fillStyle = '#0a0a0c';
+    ctx.fillRect(W / 2 - 92, ty - 30, 34, 30); ctx.fillRect(W / 2 + 58, ty - 30, 34, 30); // tyres
+    ctx.fillStyle = view === 'front' ? '#ffe9a8' : '#c8282e';
+    ctx.fillRect(W / 2 - 85, ty - 120, 26, 14); ctx.fillRect(W / 2 + 59, ty - 120, 26, 14); // lights
+  }
+}
+
+// Screen-space: a blinking arrow at the screen edge pointing to a flashing path that's off screen.
+function drawVanEdgeArrow() {
+  if (!vanWarn || gameOver) return;
+  const vr = viewWorldRect();
+  let best = null, bestD = Infinity;
+  const ccx = vr.x + vr.w / 2, ccy = vr.y + vr.h / 2;
+  for (const l of vanWarn.path.legs) {
+    const st = vanLegStrip(l);
+    if (st.x < vr.x + vr.w && st.x + st.w > vr.x && st.y < vr.y + vr.h && st.y + st.h > vr.y) return; // on screen
+    const nx = Math.max(st.x, Math.min(ccx, st.x + st.w)), ny = Math.max(st.y, Math.min(ccy, st.y + st.h));
+    const d = Math.hypot(nx - ccx, ny - ccy);
+    if (d < bestD) { bestD = d; best = { x: nx, y: ny }; }
+  }
+  if (!best || Math.floor(gameMs / 200) % 2) return;       // blink
+  const ang = Math.atan2(best.y - ccy, best.x - ccx);
+  const m = 34, hw = VIEW_W / 2 - m, hh = VIEW_H_DYN / 2 - m;
+  const k = Math.min(hw / Math.abs(Math.cos(ang) || 1e-6), hh / Math.abs(Math.sin(ang) || 1e-6));
+  const ax = VIEW_W / 2 + Math.cos(ang) * k, ay = CROP_TOP + VIEW_H_DYN / 2 + Math.sin(ang) * k;
+  ctx.save();
+  ctx.translate(ax, ay); ctx.rotate(ang);
+  ctx.fillStyle = '#ff3b3b'; ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(20, 0); ctx.lineTo(-14, -16); ctx.lineTo(-6, 0); ctx.lineTo(-14, 16); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
 // ── Blood particles + damage numbers — drawn on top, after the entities ──
 function drawBloodParticles() {
   const now = performance.now();
@@ -4987,7 +5553,12 @@ function drawWaveBanner() {
     ctx.fillStyle = '#e94560';
     ctx.font = '22px "Press Start 2P"';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(`WAVE ${waveNumber}`, cx, cy);
+    const recipeName = waveRecipe(waveNumber).name;   // HORDE / MIX / RUSH / BLOCKADE from wave 9
+    ctx.fillText(`WAVE ${waveNumber}`, cx, recipeName ? cy - 9 : cy);
+    if (recipeName) {
+      ctx.font = '10px "Press Start 2P"';
+      ctx.fillText(recipeName, cx, cy + 18);
+    }
     ctx.globalAlpha = 1;
   } else if (waveState === 'CLEAR') {
     const remain = Math.max(0, WAVE_CLEAR_DURATION - (performance.now() - waveStateSince));
@@ -5244,6 +5815,8 @@ function render() {
   drawVendingGlow();  // ground glow in front of the machine — under every entity
   drawBloodDecals(); // ground splats — under every entity
   drawScorchDecals(); // grenade scorch marks — under every entity
+  drawSkidMarks();    // van tyre marks at an L turn — under every entity
+  drawVanWarning();   // the next van's path flashing on the road — under every entity
   drawEjecta(true);  // dropped mags / shells that have landed — also under every entity
   drawThrowPreviewGround(); // grenade mode: blast-radius circle at the landing point
 
@@ -5282,6 +5855,8 @@ function render() {
   }
   // Drops on the ground (grenades, …).
   for (const d of drops) renderList.push({ baseY: d.y, fn: () => drawDrop(d) });
+  // The van — sorted by its footprint's bottom edge (where the tyres touch the road).
+  if (van) renderList.push({ baseY: vanBaseY(), fn: drawVan });
   // A hit's tracer line ends inside the zombie's body, so it's slotted just
   // BEHIND that zombie (even one that this very hit killed — its last
   // position is still on the effect's target).
@@ -5319,6 +5894,8 @@ function render() {
   drawPlayerFloats();
 
   ctx.restore(); // end of the shaken world layer
+
+  drawVanEdgeArrow(); // off-screen van warning → blinking arrow at the screen edge
 
   // ── DEBUG OVERLAY (press ` backtick to toggle) — for tuning the
   // invisible building colliders against the painted background art. ──
@@ -5370,6 +5947,21 @@ function render() {
     ctx.moveTo(ox, oy);
     ctx.lineTo(ox + Math.cos(aimAngle + half) * w.range, oy + Math.sin(aimAngle + half) * w.range);
     ctx.stroke();
+
+    // Van footprint (the only part that hits) + queue state.
+    if (van) {
+      const vf = vanFootRect(van.cx, van.cy, van.dir);
+      ctx.strokeStyle = '#ff2bd6'; ctx.lineWidth = 2;
+      ctx.strokeRect(wx(vf.x), wy(vf.y), vf.w, vf.h);
+    }
+    ctx.fillStyle = '#ff2bd6'; ctx.font = '11px monospace'; ctx.textAlign = 'left';
+    ctx.fillText(`VAN ${van ? van.dir + ' ' + Math.round(van.s) + '/' + Math.round(van.path.len) : '-'}  next=${vanWarn ? vanWarn.path.key + ' ' + Math.round(gameMs - vanWarn.born) + 'ms' : '-'}  plan w${vanPlan.wave} [${vanPlan.times.map(t => Math.round(t / 1000) + 's').join(',')}${vanPlan.nextAt < Infinity ? ' every@' + Math.round(vanPlan.nextAt / 1000) + 's' : ''}] t=${Math.round(vanPlan.activeMs / 1000)}s  [1]=+3 grenades [2]=van`, 6, 94);
+    {
+      const rc = waveRecipe(waveNumber), left = { A: 0, C: 0, B: 0 };
+      for (const t of waveRoster) left[t]++;
+      ctx.fillStyle = '#7fdcff';
+      ctx.fillText(`WAVE ${waveNumber} ${rc.name || '-'} mix ${rc.mix.map(v => Math.round(v)).join('/')}  roster left ${waveRoster.length} (walk ${left.A} run ${left.C} cop ${left.B})  hp x${waveHpMult(waveNumber).toFixed(2)} spd x${waveSpeedMult(waveNumber).toFixed(2)} gap ${Math.round(waveSpawnGap(waveNumber))}ms  [3]=next wave`, 6, 108);
+    }
 
     for (const z of zombies) {
       const zsx = wx(z.x), zsy = wy(z.y);
@@ -5834,6 +6426,7 @@ function triggerGameOver() {
   gameOver = true;
   vendBuy = null;
   throwMode = null; throwAim.valid = false;   // grenade preview off behind the overlay
+  stopVanEngine();
   cancelWeaponFx();
   if (hose.voice) { hose.voice.stop(80); hose.voice = null; }
   hoseBeam.alpha = 0;
@@ -5871,6 +6464,7 @@ function resetGame() {
   zombies.length = 0;
   bodies.length = 0;
   resetThrowables();   // carried grenades, flights, scorch, drops, grenade price, grenade mode
+  resetVans();         // van, queue, warnings, skid marks, engine loop
   effects.length = 0;
   bloodParticles.length = 0;
   bloodDecals.length = 0;

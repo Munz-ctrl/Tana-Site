@@ -69,6 +69,10 @@
     // nearest existing sound: a whoosh-ish switch, a slowed-down shotgun boom, the coin pickup.
     grenade_throw:    { file: 'assets/sfx/grenade_throw.mp3',    vol: 0.6, pitchVar: 0.06, minGap: 0,   maxVoices: 2, fallback: { name: 'weapon_switch', rate: 1.3 } },
     grenade_boom:     { file: 'assets/sfx/grenade_boom.mp3',     vol: 1.1, pitchVar: 0.06, minGap: 0,   maxVoices: 3, fallback: { name: 'shotgun', rate: 0.55 } },
+    // The van (zombies.html). van_engine is a loop (startLoop; volume set by distance) — silent if missing.
+    van_horn:         { file: 'assets/sfx/van_horn.mp3',         vol: 0.8, pitchVar: 0,    minGap: 300, maxVoices: 1 },
+    van_engine:       { file: 'assets/sfx/van_engine.mp3',       vol: 0.7, pitchVar: 0,    minGap: 0,   maxVoices: 1, loop: true },
+    van_hit:          { file: 'assets/sfx/van_hit.mp3',          vol: 0.9, pitchVar: 0.08, minGap: 40,  maxVoices: 3, fallback: { name: 'zombie_hit', rate: 0.6 } },
     pickup:           { file: 'assets/sfx/pickup.mp3',           vol: 0.6, pitchVar: 0.04, minGap: 60,  maxVoices: 2, fallback: { name: 'score_coins', rate: 1.2 } },
   };
   // Background music: the same seamless loop pre-rendered at three tempos (playbackRate is NEVER touched —
@@ -409,8 +413,14 @@
       src.connect(gain);
       gain.connect(sfxGain);
       src.start(0);
-      let done = false;
+      let done = false, level = 1;
       return {
+        // 0..1 of the sound's own vol, smoothed (e.g. an engine fading with distance).
+        setVolume(k) {
+          if (done) return;
+          level = Math.max(0, Math.min(1, k));
+          try { gain.gain.setTargetAtTime(def.vol * level, ctx.currentTime, 0.05); } catch (_) {}
+        },
         stop(fadeMs) {
           if (done) return;
           done = true;
@@ -418,7 +428,7 @@
           try {
             const t = ctx.currentTime;
             gain.gain.cancelScheduledValues(t);
-            gain.gain.setValueAtTime(def.vol, t);
+            gain.gain.setValueAtTime(def.vol * level, t);
             gain.gain.linearRampToValueAtTime(0, t + f);
             src.stop(t + f + 0.02);
           } catch (_) {}
