@@ -65,6 +65,11 @@
     // maxVoices 2: with a pump after every blast, one pump's tail can still be ringing when the next is scheduled.
     shotgun_pump:     { file: 'assets/sfx/shotgun_pump_new.mp3',     vol: 0.7, pitchVar: 0.02, minGap: 0,   maxVoices: 2 },
     dry_fire:         { file: 'assets/sfx/dry_fire_new.mp3',         vol: 0.4, pitchVar: 0.05, minGap: 250, maxVoices: 1 },
+    // Throwables (zombies.html). Until their own files exist, each falls back to the
+    // nearest existing sound: a whoosh-ish switch, a slowed-down shotgun boom, the coin pickup.
+    grenade_throw:    { file: 'assets/sfx/grenade_throw.mp3',    vol: 0.6, pitchVar: 0.06, minGap: 0,   maxVoices: 2, fallback: { name: 'weapon_switch', rate: 1.3 } },
+    grenade_boom:     { file: 'assets/sfx/grenade_boom.mp3',     vol: 1.1, pitchVar: 0.06, minGap: 0,   maxVoices: 3, fallback: { name: 'shotgun', rate: 0.55 } },
+    pickup:           { file: 'assets/sfx/pickup.mp3',           vol: 0.6, pitchVar: 0.04, minGap: 60,  maxVoices: 2, fallback: { name: 'score_coins', rate: 1.2 } },
   };
   // Background music: the same seamless loop pre-rendered at three tempos (playbackRate is NEVER touched —
   // stretching live restarts the time-stretcher). `rate` = how fast the file plays relative to normal,

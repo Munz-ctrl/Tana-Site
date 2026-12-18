@@ -316,6 +316,44 @@
       box-shadow: 0 0 22px rgba(78,204,163,0.55);
     }
 
+    /* GRENADE button — same size / style as BUY, in orange, stacked straight above
+       BUY's spot (left of the aim stick). Shows the count; a gun while grenade mode is on. */
+    #nade-btn {
+      position: absolute;
+      bottom: calc(var(--stick-bottom) + (var(--fire-size) - var(--buy-size)) / 2 + var(--buy-size) + var(--ctrl-gap));
+      right:  calc(env(safe-area-inset-right, 0px) + var(--stick-side) + var(--fire-size) + var(--ctrl-gap));
+      width: var(--buy-size); height: var(--buy-size);
+      border-radius: 50%;
+      background: rgba(240,138,44,0.10);
+      border: 2px solid rgba(240,138,44,0.65);
+      display: flex; align-items: center; justify-content: center;
+      pointer-events: all; touch-action: none;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none; -webkit-user-select: none;
+      transition: background 0.08s, box-shadow 0.08s, opacity 0.15s;
+      font-family: 'Press Start 2P', monospace;
+      font-size: 10px; color: #f08a2c;
+    }
+    #nade-btn svg { width: 28px; height: 28px; shape-rendering: crispEdges; }
+    #nade-btn .nb-gun { display: none; }
+    #nade-btn.mode .nb-nade { display: none; }
+    #nade-btn.mode .nb-gun  { display: block; }
+    #nade-btn.mode { background: rgba(240,138,44,0.28); border-color: #f9c74f; }
+    #nade-count {                        /* count badge, bottom-right of the circle */
+      position: absolute; right: -4px; bottom: -4px;
+      min-width: 20px; height: 20px; padding: 0 3px; box-sizing: border-box;
+      border-radius: 10px; background: rgba(5,5,10,0.85); border: 1px solid rgba(240,138,44,0.8);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 9px; color: #f9c74f;
+    }
+    #nade-btn.mode #nade-count { display: none; }
+    #nade-btn.cant { opacity: 0.4; }
+    #nade-btn.pressed {
+      background: rgba(240,138,44,0.36);
+      box-shadow: 0 0 22px rgba(240,138,44,0.55);
+    }
+
     /* ────────────────────────────────────────
        GAME OVER — score submission + leaderboard
     ──────────────────────────────────────── */
@@ -522,6 +560,11 @@
   <div id="joystick-rest"></div>
   <div id="joystick-base"><div id="joystick-knob"></div></div>
   <div id="buy-btn">BUY</div>
+  <div id="nade-btn" class="cant">
+    <svg class="nb-nade" viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="1" width="5" height="2" fill="#9aa0a6"/><rect x="10" y="2" width="3" height="1" fill="#9aa0a6"/><rect x="12" y="3" width="1" height="3" fill="#9aa0a6"/><rect x="4" y="4" width="8" height="10" rx="3" fill="#5d7a3a"/><rect x="5" y="6" width="6" height="1" fill="#3f5527"/><rect x="5" y="9" width="6" height="1" fill="#3f5527"/><rect x="5" y="5" width="2" height="3" fill="#86a85a"/></svg>
+    <svg class="nb-gun" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 5h12v3H8l-1 1v4H4V8H1z" fill="#f9c74f"/><rect x="13" y="5" width="2" height="2" fill="#f9c74f"/></svg>
+    <span id="nade-count">0</span>
+  </div>
   <div id="fire-btn">
     <svg id="aim-handle" viewBox="0 0 100 100" aria-hidden="true">
       <circle cx="50" cy="50" r="35.7"/>
@@ -853,6 +896,56 @@ const THROW = {
 // With SHOTGUN_KNOCKBACK × falloff that means: A (beanie) inside ~167 px,
 // C (basketball) inside ~194 px, B (cop, 80) never.
 
+// ╔═══════════════════════════════════════════════════════════════════╗
+// ║  ★★★  TWEAK ZONE — THROWABLES (grenade; molotov = a new entry)  ★★★ ║
+// ╚═══════════════════════════════════════════════════════════════════╝
+// Thrown from grenade mode (G / the grenade button). Lands EXACTLY on the
+// target point after flightMs and goes off there. Linear falloff from the
+// centre to the edge of `radius`:
+//   damage = lerp(damageCenter, damageEdge, d / radius)
+//   force  = lerp(forceCenter,  forceEdge,  d / radius)  → push = force / THROW.weight[tier]
+// then THROW's rule decides: push >= THROW.minPush is thrown (when throwsBodies),
+// below it slides. With the numbers below every A/C in the blast flies; B (weight 2)
+// only inside ~60 px of the centre.
+const THROWABLES = {
+  grenade: {
+    label: 'GRENADE',
+    maxCarry: 3,
+    range: 520,            // px from the player's feet — the target clamps to this
+    flightMs: 700,
+    radius: 170,
+    damageCenter: 120, damageEdge: 40,
+    forceCenter: 460,  forceEdge: 180,
+    throwsBodies: true,    // push >= THROW.minPush launches (false: slide only)
+    hurtsPlayer: false,    // never hurts / throws the player
+    blast: 'explosion',    // which effect + scorch drawBlast() draws
+    sprite: 'assets/grenade.png', size: 24, // missing → drawn placeholder
+    color: '#f08a2c',      // UI accent (preview circle, button, readout)
+    arcMin: 40, arcPerPx: 0.22, arcMax: 150, // flight arc height: arcMin + dist × arcPerPx, capped (draw only)
+    releaseHeight: 46,     // px above the ground it leaves the hand at
+    shake: { amp: 9, ms: 280 },
+    sfxThrow: 'grenade_throw', sfxBlast: 'grenade_boom',
+    vend: { price: 750, surcharge: 0.15 }, // price × (1 + surcharge)^bought this run, rounded to 10
+  },
+};
+const THROW_RATE_MS = 600; // one throwable per this long
+
+// ── DROPS — things dead zombies leave on the ground, picked up by walking near.
+//    `roll(z)` decides at the kill; the drop appears where the body comes to rest. ──
+const DROP_BLINK_MS     = 3000;  // a drop blinks for its last this-many ms
+const DROP_PICKUP_RADIUS = 46;   // px from the player's feet
+const DROPS = {
+  grenade: {
+    life: 12000, max: 3,         // ms on the ground; most on the ground at once
+    minWave: 10,
+    chance: { A: 0.08, B: 0.20, C: 0.08 },
+    roll(z) { return waveNumber >= this.minWave && throwableCount('grenade') < THROWABLES.grenade.maxCarry
+                     && Math.random() < (this.chance[z.tier] || 0); },
+    canPickUp() { return throwableCount('grenade') < THROWABLES.grenade.maxCarry; },
+    onPickUp()  { addThrowable('grenade', 1); },
+  },
+};
+
 // Per-tier knockback is the approximate total px a zombie travels over
 // KNOCKBACK_STAGGER_DURATION (see applyZombieKnockback) — A/B (weakest/mid)
 // get shoved the most, C (toughest) barely budges.
@@ -1056,6 +1149,15 @@ const VEND_GLOW_PULSE_MS = 2200;
 const VEND_ERR_FLASH_MS = 350;           // label flashes red this long on a refused buy
 const VEND_FLOAT_MS     = 1000;          // "-price" / "+HP" floating text lifetime
 
+// Every vending machine on the street. Ranges overlap, so only the NEAREST
+// one in range is active (one BUY button, one E). `sells`: 'heal' (potion,
+// price logic above) or a THROWABLES key (price from that entry's `vend`).
+const VEND_MACHINES = [
+  { id: 'vending_1',       sells: 'heal',    ground: { x: 755, y: 497 }, glowRGB: VEND_GLOW_RGB, labelDy: 0 },
+  // Left of the health machine. Label sits one line higher so the two labels never overlap.
+  { id: 'vending_grenade', sells: 'grenade', ground: { x: 640, y: 497 }, glowRGB: '255,150,50', labelDy: -22 },
+];
+
 // ── Sprite sheet layout — same grid as index.html ──
 //  rows = directions, cols = frames
 const FRAME_W  = 256;
@@ -1097,6 +1199,7 @@ const aim = {
   originX: 0, originY: 0, // client coords where the thumb landed — the stick's zero point
   stickPast: false,     // thumb is beyond the dead zone
   stickAngle: 0,        // stick angle (radians), valid while stickPast
+  stickMag: 0,          // thumb distance / AIM_JOY_MAX, 0..1 (grenade mode: throw distance)
   releaseAt: -1e9,      // performance.now() when the stick was released
   // mouse (desktop)
   mouseViewX: 0, mouseViewY: 0, // cursor in canvas view coords (VIEW_W × VIEW_H space)
@@ -1233,6 +1336,12 @@ function loadImg(src) {
 const bgImg = loadImg('assets/plt2atl.png');
 const hydrantImg = loadImg('assets/firehydrant.png');
 const vendingImg = loadImg('assets/vendingmachine_game.png');
+// Grenade machine art — its own file once it exists; until then the health machine's art.
+const VENDING_GRENADE_SHEET = 'assets/vendingmachine_grenade.png';
+const vendingGrenadeImg = loadImg(VENDING_GRENADE_SHEET);
+// Throwable sprites (THROWABLES[kind].sprite). Missing → drawn placeholder (drawThrowableIcon).
+const throwableImgs = {};
+for (const k in THROWABLES) throwableImgs[k] = loadImg(THROWABLES[k].sprite);
 // Swapped in when the secret hydrant is destroyed (same size as firehydrant.png).
 // If the file is missing, the normal hydrant art stays.
 const brokenHydrantImg = loadImg('assets/brokenhydrant.png');
@@ -1361,6 +1470,17 @@ function makeVendingMachine(id, groundX, groundY) {
   };
 }
 
+// One VEND_MACHINES entry → its scene object (what it sells, glow, label offset).
+// The grenade machine shows its own art once VENDING_GRENADE_SHEET loads.
+function makeVendMachineFromDef(def) {
+  const m = makeVendingMachine(def.id, def.ground.x, def.ground.y);
+  m.sells = def.sells; m.glowRGB = def.glowRGB; m.labelDy = def.labelDy; m.errUntil = 0;
+  if (def.sells === 'grenade') {
+    Object.defineProperty(m, 'img', { get: () => (_sheetReady(vendingGrenadeImg) ? vendingGrenadeImg : vendingImg) });
+  }
+  return m;
+}
+
 // Traffic light poles — four separate art pieces, no mirroring/flip logic.
 // Unlike the hydrants, each instance's x/y/w/h/baseY/collision are already
 // fully computed absolute values (sizes and collision offsets differ per
@@ -1444,9 +1564,8 @@ let scoreEarnedLastWave   = 0; // snapshot of the above when a wave was cleared 
 let potionsBoughtThisRun  = 0;
 let totalSpent            = 0;
 let vendPrice             = 0; // fixed during a wave; recalculated on wave clear + after each purchase
-let vendBuy               = null; // { start, price } while the purchase is in progress
-let vendLabelErrUntil     = 0;
-let vendingObj            = null; // set once the scene is built
+let vendBuy               = null; // { start, price, machine } while the purchase is in progress
+let vendMachines          = []; // the VEND_MACHINES scene objects, set once the scene is built
 let runBreakdown          = { gross: 0, spent: 0, bonus: 0 };
 const floatTexts          = []; // { kind: 'hud' | 'player', text, color, born }
 
@@ -1457,27 +1576,45 @@ function recalcVendPrice() {
 }
 recalcVendPrice();
 
-// Distance from the player's feet to the machine's front (its collision rect).
-function vendDistance() {
-  if (!vendingObj) return Infinity;
-  const c = vendingObj.collision;
+// Distance from the player's feet to a machine's front (its collision rect).
+function vendDistance(m) {
+  if (!m) return Infinity;
+  const c = m.collision;
   const fx = player.x + PW / 2, fy = player.y + FEET_OY + FEET_H / 2;
   const nx = Math.max(c.x, Math.min(fx, c.x + c.w));
   const ny = Math.max(c.y, Math.min(fy, c.y + c.h));
   return Math.hypot(fx - nx, fy - ny);
 }
-function vendInRange() { return !!vendingObj && !gameOver && vendDistance() <= VEND_RANGE; }
-function vendCanBuy()  { return score >= vendPrice && player.hp < PLAYER_MAX_HP; }
+// The one machine E / BUY acts on: the nearest within VEND_RANGE, else null.
+function activeVendMachine() {
+  if (gameOver) return null;
+  let best = null, bestD = VEND_RANGE;
+  for (const m of vendMachines) {
+    const d = vendDistance(m);
+    if (d <= bestD) { best = m; bestD = d; }
+  }
+  return best;
+}
+function vendInRange() { return !!activeVendMachine(); }
+function vendMachinePrice(m) { return m.sells === 'heal' ? vendPrice : throwablePrice(m.sells); }
+// Affordable and wanted right now (potion: not at full HP; throwable: below maxCarry).
+function vendCanBuy(m = activeVendMachine()) {
+  if (!m) return false;
+  if (m.sells === 'heal') return score >= vendPrice && player.hp < PLAYER_MAX_HP;
+  return score >= throwablePrice(m.sells) && throwableCount(m.sells) < THROWABLES[m.sells].maxCarry;
+}
 
 function tryVend() {
-  if (gameOver || vendBuy || player.thr || !vendInRange()) return false;
+  if (gameOver || vendBuy || player.thr) return false;
+  const m = activeVendMachine();
+  if (!m) return false;
   const now = performance.now();
-  if (!vendCanBuy()) {
-    vendLabelErrUntil = now + VEND_ERR_FLASH_MS;
-    vendErrorTick();                        // can't afford / full HP
+  if (!vendCanBuy(m)) {
+    m.errUntil = now + VEND_ERR_FLASH_MS;
+    vendErrorTick();                        // can't afford / full HP / carrying the max
     return false;
   }
-  vendBuy = { start: now, price: vendPrice };
+  vendBuy = { start: now, price: vendMachinePrice(m), machine: m };
   TanaAudio.play('vend_pay');               // the purchase starts
   return true;
 }
@@ -1493,8 +1630,9 @@ function cancelVend() {
 
 function updateVending(now) {
   if (!vendBuy || now - vendBuy.start < VEND_BUY_TIME) return;
-  const price = vendBuy.price;
+  const price = vendBuy.price, machine = vendBuy.machine;
   vendBuy = null;
+  if (machine.sells !== 'heal') { completeThrowableBuy(machine.sells, price, now); return; }
   if (score < price || player.hp >= PLAYER_MAX_HP) { vendErrorTick(); return; } // changed under us — no charge
   score -= price;
   totalSpent += price;
@@ -1971,7 +2109,7 @@ function checkHosePickup() {
 function updateHose(dt, now) {
   const dtSec = dt * 16.667 / 1000;
   const equipped = currentWeapon === 'hose' && unlockedWeapons.has('hose');
-  const want = equipped && fireHeld && !vendBuy && !gameOver && !player.thr;
+  const want = equipped && fireHeld && !fireBlock && !throwMode && !vendBuy && !gameOver && !player.thr;
   if (hose.sputter && hose.tank > HOSE_SPUTTER_RECOVER) hose.sputter = false;
   const spraying = want && !hose.sputter && hose.tank > 0;
 
@@ -2395,14 +2533,21 @@ function spawnBody(z, shotAngle) {
     th = { phase: 'down', t: 0, push: 0, done: 0, dirX: Math.cos(a), dirY: Math.sin(a), flip: Math.cos(a) > 0 };
   }
   th.downMs = THROW.corpseMs;
-  while (bodies.length >= THROW.corpseMax) bodies.shift(); // oldest removed first
-  bodies.push({ tier: z.tier, x: z.x, y: z.y, facing: z.facing, animFrame: z.animFrame, thr: th });
+  while (bodies.length >= THROW.corpseMax) {               // oldest removed first
+    const old = bodies.shift();
+    if (old.drop) placeDrop(old.drop, old);                // its drop still appears where it lies
+  }
+  const b = { tier: z.tier, x: z.x, y: z.y, facing: z.facing, animFrame: z.animFrame, thr: th, drop: rollDrop(z) };
+  if (b.drop && th.phase === 'down') { placeDrop(b.drop, b); b.drop = null; } // already at rest
+  bodies.push(b);
 }
 
 function updateBodies(dt) {
   const dtMs = dt * 16.667;
   for (let i = bodies.length - 1; i >= 0; i--) {
-    if (stepThrow(bodies[i], dtMs) === 'up') bodies.splice(i, 1); // its "getting up" is vanishing
+    const b = bodies[i], r = stepThrow(b, dtMs);
+    if (r === 'landed' && b.drop) { placeDrop(b.drop, b); b.drop = null; }   // drop where the body comes to rest
+    if (r === 'up') bodies.splice(i, 1); // its "getting up" is vanishing
   }
 }
 
@@ -2423,6 +2568,246 @@ function devThrowZombies() {
     const c = feetCenter(z);
     if (Math.hypot(c.x - p.x, c.y - p.y) <= 250) throwZombie(z, c.x - p.x, c.y - p.y, 300);
   }
+}
+
+// ─────────────────────────────────────────────────────────
+//  THROWABLES — carried stock, vending price, flight, blast (tables: the
+//  THROWABLES block). Everything is keyed by kind, so a molotov is a new
+//  table entry (+ its blast look in drawExplosionEffect), not new code.
+//  Time runs off the update dt (gameMs), like THROW.
+// ─────────────────────────────────────────────────────────
+let gameMs = 0;                         // ms of unpaused play this run (advanced in update)
+const throwableInv    = {};             // kind → carried
+const throwableBought = {};             // kind → bought from a machine this run (price surcharge)
+const projectiles     = [];             // { kind, sx, sy, tx, ty, t, flightMs, arcH, spin }
+const scorchDecals    = [];             // { x, y, born, blobs: [{ox, oy, w, h}] } — performance.now() like blood decals
+const SCORCH_MAX      = 12;
+let throwMode   = null;                 // kind while aiming a throwable (guns are holstered), else null
+let fireBlock   = false;                // the press that threw / left throw mode never fires a gun
+let lastThrowAt = -1e9;                 // gameMs of the last throw (THROW_RATE_MS)
+const throwAim  = { x: 0, y: 0, valid: false }; // current landing point (clamped + pulled back)
+
+function throwableCount(k) { return throwableInv[k] || 0; }
+function addThrowable(k, n) {
+  throwableInv[k] = Math.max(0, Math.min(THROWABLES[k].maxCarry, throwableCount(k) + n));
+}
+function throwablePrice(k) {
+  const v = THROWABLES[k].vend;
+  return Math.round(v.price * Math.pow(1 + v.surcharge, throwableBought[k] || 0) / 10) * 10;
+}
+// Vending completion for a throwable machine (the 0.5 s ring already ran).
+// Adds to totalSpent like a potion, but is NOT a potion (no-heal bonus / potion price untouched).
+function completeThrowableBuy(k, price, now) {
+  if (score < price || throwableCount(k) >= THROWABLES[k].maxCarry) { vendErrorTick(); return; } // changed under us — no charge
+  score -= price;
+  totalSpent += price;
+  throwableBought[k] = (throwableBought[k] || 0) + 1;
+  addThrowable(k, 1);
+  floatTexts.push({ kind: 'hud',    text: '-' + price,                   color: '#ff5a6e', born: now });
+  floatTexts.push({ kind: 'player', text: '+1 ' + THROWABLES[k].label,   color: THROWABLES[k].color, born: now });
+  TanaAudio.play('pickup');
+}
+
+// Off the map, or inside anything solid (buildings, poles, hydrants, machines).
+function throwPointBlocked(x, y) {
+  if (x < WORLD_MARGIN || y < WORLD_MARGIN || x > WORLD_W - WORLD_MARGIN || y > WORLD_H - WORLD_MARGIN) return true;
+  for (const o of sceneObjects) {
+    const c = o.collision;
+    if (c && x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) return true;
+  }
+  return false;
+}
+// Where a throw aimed at (tx, ty) really lands: clamped to `range` from the
+// player's feet, then pulled back along the throw line to open ground.
+function resolveThrowTarget(k, tx, ty) {
+  const o = feetCenter(player), T = THROWABLES[k];
+  let dx = tx - o.x, dy = ty - o.y;
+  let d = Math.hypot(dx, dy);
+  if (d > T.range) { dx *= T.range / d; dy *= T.range / d; d = T.range; }
+  const ux = d > 0.001 ? dx / d : 0, uy = d > 0.001 ? dy / d : 0;
+  while (d > 0 && throwPointBlocked(o.x + ux * d, o.y + uy * d)) d = Math.max(0, d - 6);
+  return { x: o.x + ux * d, y: o.y + uy * d, dist: d };
+}
+function throwArcHeight(k, dist) {
+  const T = THROWABLES[k];
+  return Math.min(T.arcMax, T.arcMin + dist * T.arcPerPx);
+}
+// Height above the ground at progress p (0..1) — leaves the hand, peaks, lands at 0.
+function throwHeightAt(k, arcH, p) {
+  return THROWABLES[k].releaseHeight * (1 - p) + arcH * 4 * p * (1 - p);
+}
+
+function canThrowNow(k) {
+  return !gameOver && !player.thr && !vendBuy && throwableCount(k) > 0 && gameMs - lastThrowAt >= THROW_RATE_MS;
+}
+// Throws one `k` at world point (tx, ty). Returns true if it left the hand.
+function throwThrowable(k, tx, ty) {
+  if (!canThrowNow(k)) return false;
+  const T = THROWABLES[k], o = feetCenter(player), dst = resolveThrowTarget(k, tx, ty);
+  projectiles.push({ kind: k, sx: o.x, sy: o.y, tx: dst.x, ty: dst.y, t: 0, flightMs: T.flightMs,
+                     arcH: throwArcHeight(k, dst.dist), spin: Math.random() < 0.5 ? -1 : 1 });
+  addThrowable(k, -1);
+  lastThrowAt = gameMs;
+  TanaAudio.play(T.sfxThrow);
+  if (dst.dist > 1) setAimAngle(Math.atan2(dst.y - o.y, dst.x - o.x)); // face the throw
+  if (throwableCount(k) === 0 && throwMode === k) exitThrowMode();  // last one: back to the gun
+  return true;
+}
+
+function enterThrowMode(k) {
+  if (gameOver || throwMode === k) return;
+  if (throwableCount(k) <= 0) { vendErrorTick(); return; }
+  throwMode = k;
+  TanaAudio.play('weapon_switch');
+}
+function exitThrowMode() {
+  if (!throwMode) return;
+  throwMode = null;
+  throwAim.valid = false;
+  fireBlock = true;   // whatever is held right now (space, mouse, stick) waits for a release
+  TanaAudio.play('weapon_switch');
+}
+function toggleThrowMode(k) { if (throwMode) exitThrowMode(); else enterThrowMode(k); }
+
+// Landing point the preview shows: the mouse on desktop, the right stick on
+// touch (stick distance = throw distance). None while the stick is inside its dead zone.
+function updateThrowAim() {
+  throwAim.valid = false;
+  if (!throwMode) return;
+  const T = THROWABLES[throwMode], o = feetCenter(player);
+  let tx, ty;
+  if (aim.tid !== null) {
+    if (!aim.stickPast) return;
+    const r = T.range * Math.min(1, aim.stickMag || 0);
+    tx = o.x + Math.cos(aim.stickAngle) * r; ty = o.y + Math.sin(aim.stickAngle) * r;
+  } else if (!touchUiMQ.matches) {
+    tx = aim.mouseViewX + cam.x; ty = aim.mouseViewY + cam.y;
+  } else return;
+  const dst = resolveThrowTarget(throwMode, tx, ty);
+  throwAim.x = dst.x; throwAim.y = dst.y; throwAim.dist = dst.dist; throwAim.valid = true;
+}
+
+// Per update(): flights, blasts, drops.
+function updateThrowables(dt) {
+  const dtMs = dt * 16.667;
+  gameMs += dtMs;
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    p.t += dtMs;
+    if (p.t >= p.flightMs) { swapRemove(projectiles, i); explodeThrowable(p.kind, p.tx, p.ty); }
+  }
+  updateDrops();
+  updateThrowAim();
+  if (!fireHeld && aim.tid === null) fireBlock = false;
+}
+
+// The blast: linear falloff of damage and force over `radius`. Force → push
+// via THROW.weight, then THROW's rule: thrown at/above minPush (bodies of
+// zombies it kills fly too — throw first, then damage), else a slide.
+function explodeThrowable(k, x, y) {
+  const T = THROWABLES[k];
+  const lerp = (a, b, f) => a + (b - a) * f;
+  for (const z of zombies.slice()) {         // damageZombie splices `zombies`
+    const c = feetCenter(z);
+    const d = Math.hypot(c.x - x, c.y - y);
+    if (d > T.radius) continue;
+    const f = d / T.radius;
+    const dmg  = lerp(T.damageCenter, T.damageEdge, f);
+    const push = pushFromForce(z, lerp(T.forceCenter, T.forceEdge, f));
+    const ang  = d > 0.5 ? Math.atan2(c.y - y, c.x - x) : Math.random() * Math.PI * 2;
+    let thrown = false;
+    if (T.throwsBodies && push >= THROW.minPush) thrown = throwZombie(z, Math.cos(ang), Math.sin(ang), push);
+    damageZombie(z, dmg, ang);
+    if (!thrown && z.hp > 0) applyZombieKnockback(z, x, y, push, false); // no-op while flying / lying
+  }
+  if (T.hurtsPlayer) {
+    const c = feetCenter(player), d = Math.hypot(c.x - x, c.y - y);
+    if (d <= T.radius) {
+      const f = d / T.radius;
+      applyPlayerDamage(lerp(T.damageCenter, T.damageEdge, f), { x: x - PW / 2, y: y - FEET_OY - FEET_H / 2 },
+                        T.throwsBodies ? pushFromForce(player, lerp(T.forceCenter, T.forceEdge, f)) : 0);
+    }
+  }
+  // The secret hydrant takes it like any other hit (distance to its nearest edge).
+  if (secretHydrant && !secretBroken && secretHydrant.collision) {
+    const c = secretHydrant.collision;
+    const nx = Math.max(c.x, Math.min(x, c.x + c.w)), ny = Math.max(c.y, Math.min(y, c.y + c.h));
+    const d = Math.hypot(x - nx, y - ny);
+    if (d <= T.radius) damageSecretHydrant(lerp(T.damageCenter, T.damageEdge, d / T.radius));
+  }
+  spawnBlastFx(k, x, y);
+  addScreenShake(T.shake.amp, T.shake.ms);
+  TanaAudio.play(T.sfxBlast);
+  try { if (navigator.vibrate) navigator.vibrate(40); } catch (_) {}
+}
+
+// Procedural pixel burst (drawn by drawExplosionEffect) + a scorch decal.
+function spawnBlastFx(k, x, y) {
+  const R = THROWABLES[k].radius;
+  const debris = [], fire = [], smoke = [];
+  for (let i = 0; i < 26; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 0.12 + Math.random() * 0.30;
+    debris.push({ vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.55, vz: 0.25 + Math.random() * 0.35,
+                  s: 2 + Math.floor(Math.random() * 3), c: Math.random() < 0.5 ? '#3b2f25' : (Math.random() < 0.5 ? '#ffb347' : '#6b6259') });
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = Math.random() * Math.PI * 2;
+    fire.push({ a, d: 0.15 + Math.random() * 0.4, s: 8 + Math.floor(Math.random() * 10) });
+  }
+  for (let i = 0; i < 9; i++) {
+    const a = Math.random() * Math.PI * 2, d = Math.random() * R * 0.35;
+    smoke.push({ ox: Math.cos(a) * d, oy: Math.sin(a) * d * 0.5, r: 12 + Math.random() * 14, rise: 18 + Math.random() * 30 });
+  }
+  addEffect({ type: 'explosion', kind: k, x, y, R, duration: 950, debris, fire, smoke });
+  const blobs = [];
+  for (let i = 0; i < 18; i++) {
+    const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random());
+    const w = 6 + Math.floor(Math.random() * 12);
+    blobs.push({ ox: Math.round(Math.cos(a) * d * R * 0.32 - w / 2), oy: Math.round(Math.sin(a) * d * R * 0.15 - 3), w, h: Math.max(3, Math.round(w * 0.5)) });
+  }
+  capPush(scorchDecals, { x, y, born: performance.now(), blobs }, SCORCH_MAX);
+}
+
+// ── DROPS (tables: the DROPS block). Rolled at the kill, placed where the
+//    body comes to rest (on landing, or at once for a body that just drops). ──
+const drops = [];                       // { kind, x, y, born, life } — born / life in gameMs
+
+function rollDrop(z) {
+  for (const k in DROPS) if (DROPS[k].roll(z)) return k;
+  return null;
+}
+function placeDrop(k, e) {
+  const def = DROPS[k];
+  let n = 0;
+  for (const d of drops) if (d.kind === k) n++;
+  if (n >= def.max) return;
+  const c = feetCenter(e);
+  if (throwPointBlocked(c.x, c.y)) return;     // never inside a building
+  drops.push({ kind: k, x: c.x, y: c.y, born: gameMs, life: def.life });
+}
+function updateDrops() {
+  const pc = feetCenter(player);
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i], def = DROPS[d.kind];
+    if (gameMs - d.born >= d.life) { drops.splice(i, 1); continue; }
+    if (gameOver || player.thr) continue;
+    if (Math.hypot(pc.x - d.x, pc.y - d.y) > DROP_PICKUP_RADIUS || !def.canPickUp()) continue;
+    def.onPickUp();
+    drops.splice(i, 1);
+    TanaAudio.play('pickup');
+    const T = THROWABLES[d.kind];
+    floatTexts.push({ kind: 'player', text: '+1 ' + (T ? T.label : d.kind.toUpperCase()), color: T ? T.color : '#f9c74f', born: performance.now() });
+  }
+}
+
+// DEV (key 1): fill up on grenades.
+function devAddGrenades() { addThrowable('grenade', 3); }
+
+function resetThrowables() {
+  for (const k in throwableInv) delete throwableInv[k];
+  for (const k in throwableBought) delete throwableBought[k];
+  projectiles.length = 0; scorchDecals.length = 0; drops.length = 0;
+  throwMode = null; fireBlock = false; lastThrowAt = -1e9; throwAim.valid = false; gameMs = 0;
 }
 
 // ─────────────────────────────────────────────────────────
@@ -3217,7 +3602,7 @@ bgImg.onload = () => {
     makeBuilding('bldg_br', BLDG_INNER_SE.x, BLDG_INNER_SE.y, WORLD_W - BLDG_INNER_SE.x, WORLD_H - BLDG_INNER_SE.y),
     makeHydrant('hydrant_1', 958, 1555),
     makeHydrant('hydrant_2', 2453, 1231),
-    makeVendingMachine('vending_1', 755, 497),
+    ...VEND_MACHINES.map(makeVendMachineFromDef),
     makeHydrant('hydrant_3', HYDRANT_3_GROUND.x, HYDRANT_3_GROUND.y),
     makeTrafficLight('trafficlight_1', trafficLightImgs.upleft,     844,  156, 420, 434, 590,  { x: 974,  y: 503,  w: 61, h: 86 }),
     makeTrafficLight('trafficlight_2', trafficLightImgs.bottomleft, 871,  817, 167, 457, 1274, { x: 944,  y: 1184, w: 61, h: 89 }),
@@ -3225,7 +3610,7 @@ bgImg.onload = () => {
     makeTrafficLight('trafficlight_4', trafficLightImgs.downright,  2140, 817, 170, 457, 1274, { x: 2180, y: 1200, w: 52, h: 74 }),
   );
 
-  vendingObj = sceneObjects.find(o => o.vending) || null;
+  vendMachines = sceneObjects.filter(o => o.vending);
   secretHydrant = sceneObjects.find(o => o.id === 'hydrant_2') || null;
   if (secretHydrant) { secretHydrant.secret = true; secretHydrant.groundX = 2453; secretHydrant.groundY = 1231; secretHydrant.origCollision = secretHydrant.collision; }
 
@@ -3314,8 +3699,12 @@ window.addEventListener('keydown', e => {
     if (e.key === 't' || e.key === 'T') devThrowPlayer();
     if (e.key === 'y' || e.key === 'Y') devThrowZombies();
   }
+  // DEBUG — +3 grenades (capped at the carry limit).
+  if (DEV_MODE && e.key === '1' && !typing) devAddGrenades();
+  // Grenade mode: G toggles it; Q (or G) goes back to guns while it's on.
+  if ((e.key === 'g' || e.key === 'G') && !e.repeat && !typing && !gameOver) toggleThrowMode('grenade');
   // Manual weapon switch — cycles to the next unlocked weapon.
-  if (e.key === 'q' || e.key === 'Q') switchToNextWeapon();
+  else if (e.key === 'q' || e.key === 'Q') { if (throwMode) exitThrowMode(); else switchToNextWeapon(); }
   // Vending machine (when within VEND_RANGE). Ignore while typing a name.
   if ((e.key === 'e' || e.key === 'E') && !(e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA'))) tryVend();
   if ((e.key === 'r' || e.key === 'R') && !e.repeat && !(e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA'))) manualReload();
@@ -3355,6 +3744,10 @@ canvas.addEventListener('mousedown', e => {
   if (e.button !== 0 || touchRecent()) return;
   trackMouse(e); // aim at the click point even if the mouse hasn't moved
   aim.mouseDown = true;
+  // The HUD grenade / guns button toggles grenade mode — never a shot.
+  if (inNadeHudButton(aim.mouseViewX, aim.mouseViewY)) { if (!gameOver) toggleThrowMode('grenade'); return; }
+  // Grenade mode: a click throws at the cursor.
+  if (throwMode) { throwThrowable(throwMode, aim.mouseViewX + cam.x, aim.mouseViewY + cam.y); return; }
   pressFire();
 });
 window.addEventListener('mouseup', e => {
@@ -3374,6 +3767,9 @@ const aimHandle = document.getElementById('aim-handle');   // the crosshair; mov
 
 function aimStickEnd() {
   if (aim.tid === null) return;
+  // Grenade mode: letting go of the stick throws at the previewed point
+  // (nothing if it was still inside the dead zone).
+  if (throwMode && throwAim.valid && aim.stickPast) throwThrowable(throwMode, throwAim.x, throwAim.y);
   aim.tid = null;
   aim.stickPast = false;
   aim.releaseAt = performance.now();
@@ -3385,6 +3781,7 @@ function aimStickMove(t) {
   let dx = t.clientX - aim.originX, dy = t.clientY - aim.originY;
   const d = Math.hypot(dx, dy);
   aim.stickPast = d / AIM_JOY_MAX > AIM_DEADZONE;
+  aim.stickMag  = Math.min(1, d / AIM_JOY_MAX);   // grenade mode: stick distance = throw distance
   if (aim.stickPast) aim.stickAngle = Math.atan2(dy, dx);
   if (d > AIM_JOY_MAX) { dx = dx / d * AIM_JOY_MAX; dy = dy / d * AIM_JOY_MAX; }
   aimHandle.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
@@ -3395,8 +3792,8 @@ fireBtn.addEventListener('touchstart', e => {
   const t = e.changedTouches[0];
   aim.tid = t.identifier;
   aim.originX = t.clientX; aim.originY = t.clientY;
-  aim.stickPast = false;
-  pressFire();                  // fire immediately, in the current aim direction
+  aim.stickPast = false; aim.stickMag = 0;
+  if (!throwMode) pressFire();  // fire immediately, in the current aim direction (grenade mode: aim the throw)
   fireBtn.classList.add('pressed');
 }, { passive: false });
 fireBtn.addEventListener('touchmove', e => {
@@ -3439,6 +3836,7 @@ function wireRowEl(el, onPress) {
   el.addEventListener('touchcancel', () => el.classList.remove('pressed'));
 }
 function rowSwitchWeapon() {
+  if (throwMode) { exitThrowMode(); return; }   // in grenade mode: back to the gun
   // weapon_switch plays inside switchToNextWeapon(); with only one weapon
   // unlocked it's a no-op, so give the press a plain click instead.
   if (!switchToNextWeapon()) TanaAudio.play('ui_click');
@@ -3487,9 +3885,45 @@ buyBtn.addEventListener('touchcancel', () => buyBtn.classList.remove('pressed'))
 buyBtn.addEventListener('click', () => tryVend()); // mouse / touch-emulation fallback
 
 function updateBuyButton() {
-  buyBtn.classList.toggle('show', vendInRange());
-  buyBtn.classList.toggle('cant', !vendCanBuy());
+  const m = activeVendMachine();
+  buyBtn.classList.toggle('show', !!m);
+  buyBtn.classList.toggle('cant', !vendCanBuy(m));
 }
+
+// ── Grenade button (touch): round, BUY-style, above BUY / left of the aim stick.
+//    Tap = grenade mode (the button then shows a gun: tap again for guns).
+//    Dim at 0 grenades. In grenade mode the aim stick aims the throw (release
+//    throws) and a tap on open street throws there. ──
+const nadeBtn   = document.getElementById('nade-btn');
+const nadeCount = document.getElementById('nade-count');
+nadeBtn.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (gameOver) return;
+  nadeBtn.classList.add('pressed');
+  toggleThrowMode('grenade');
+}, { passive: false });
+nadeBtn.addEventListener('touchend', e => { e.preventDefault(); nadeBtn.classList.remove('pressed'); }, { passive: false });
+nadeBtn.addEventListener('touchcancel', () => nadeBtn.classList.remove('pressed'));
+nadeBtn.addEventListener('click', () => { if (!gameOver && !touchRecent()) toggleThrowMode('grenade'); }); // mouse / touch-emulation fallback
+
+function updateNadeButton() {
+  const n = throwableCount('grenade');
+  _wrSet('nadeN', n, v => { nadeCount.textContent = v; });
+  nadeBtn.classList.toggle('mode', throwMode === 'grenade');
+  nadeBtn.classList.toggle('cant', !throwMode && n === 0);
+}
+
+// Grenade mode, touch: a tap that lands on open street (not on a control —
+// those are separate elements and never reach the canvas) throws there.
+canvas.addEventListener('touchstart', e => {
+  if (!throwMode) return;
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const t = e.changedTouches[0];
+  const vx = (t.clientX - r.left) / r.width * VIEW_W, vy = (t.clientY - r.top) / r.height * VIEW_H;
+  throwThrowable(throwMode, vx + cam.x, vy + cam.y);
+}, { passive: false });
 
 // ─────────────────────────────────────────────────────────
 //  SOUND — master mute (shared 'tana-muted' state with room 1) + music hook
@@ -3628,7 +4062,7 @@ function update(dt = 1) {
 
   // Slower while the trigger is held (keyboard and stick alike); full speed
   // returns the instant fire is released.
-  if (fireHeld) { vx *= FIRE_MOVE_SPEED_MULT; vy *= FIRE_MOVE_SPEED_MULT; }
+  if (fireHeld && !throwMode && !fireBlock) { vx *= FIRE_MOVE_SPEED_MULT; vy *= FIRE_MOVE_SPEED_MULT; }
 
   updateAimControl(ix, iy, Math.abs(vx) > 0.1 || Math.abs(vy) > 0.1, performance.now(), dt * 16.667);
 
@@ -3668,6 +4102,7 @@ function update(dt = 1) {
   if (gameStarted) updateWave();
   for (const z of zombies) updateZombie(z, dt);
   updateBodies(dt);
+  updateThrowables(dt);   // grenade flights + blasts, drops, the throw preview point
   checkZombieContact(performance.now());
 
   // Firing happens after the zombie-update pass above (a kill splices
@@ -3676,7 +4111,7 @@ function update(dt = 1) {
   updateHose(dt, performance.now());
   // Reload first, so a reload that completes this frame lets a held trigger fire at once.
   updateReload(performance.now());
-  if (fireHeld && !vendBuy && !player.thr && currentWeapon !== 'hose') tryFire(performance.now());
+  if (fireHeld && !fireBlock && !throwMode && !vendBuy && !player.thr && currentWeapon !== 'hose') tryFire(performance.now());
   pruneEffects();
   pruneEjecta(performance.now());
 }
@@ -3754,19 +4189,22 @@ function drawFlashTinted(srcImg, sx0, sy0, sw, sh, dx, dy, dw, dh, color) {
 // ─────────────────────────────────────────────────────────
 //  DRAW — VENDING (glow on the ground, price label, buy ring, floats)
 // ─────────────────────────────────────────────────────────
-// Faint pulsing glow on the ground in front of the machine — under all
-// entities — so players can find it at night.
+// Faint pulsing glow on the ground in front of each machine — under all
+// entities — so players can find them at night (each in its own colour).
 function drawVendingGlow() {
-  if (!vendingObj) return;
-  const cx = wx(vendingObj.groundX), cy = wy(vendingObj.groundY + VEND_GLOW_OFFSET_Y);
+  for (const m of vendMachines) drawOneVendGlow(m);
+}
+function drawOneVendGlow(m) {
+  const cx = wx(m.groundX), cy = wy(m.groundY + VEND_GLOW_OFFSET_Y);
   if (cx < -VEND_GLOW_RX || cx > VIEW_W + VEND_GLOW_RX || cy < -VEND_GLOW_RY || cy > VIEW_H + VEND_GLOW_RY) return;
   const pulse = 0.6 + 0.4 * Math.sin(performance.now() / VEND_GLOW_PULSE_MS * Math.PI * 2);
+  const rgb = m.glowRGB || VEND_GLOW_RGB;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(1, VEND_GLOW_RY / VEND_GLOW_RX); // squash the radial gradient into an ellipse
   const g = ctx.createRadialGradient(0, 0, 0, 0, 0, VEND_GLOW_RX);
-  g.addColorStop(0, `rgba(${VEND_GLOW_RGB},${(VEND_GLOW_ALPHA * pulse).toFixed(3)})`);
-  g.addColorStop(1, `rgba(${VEND_GLOW_RGB},0)`);
+  g.addColorStop(0, `rgba(${rgb},${(VEND_GLOW_ALPHA * pulse).toFixed(3)})`);
+  g.addColorStop(1, `rgba(${rgb},0)`);
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(0, 0, VEND_GLOW_RX, 0, Math.PI * 2);
@@ -3774,16 +4212,20 @@ function drawVendingGlow() {
   ctx.restore();
 }
 
-// "+40 HP  150 PTS" above the machine. Dim when you can't afford it / are
-// at full HP, flashes red briefly after a refused buy.
+// "+40 HP  150 PTS" / "GRENADE  750 PTS" above each machine (always the
+// current price). Dim when you can't buy, red briefly after a refused buy.
 function drawVendingLabel() {
-  if (!vendingObj) return;
-  const sx = wx(vendingObj.x + vendingObj.w / 2), sy = wy(vendingObj.y) - 12;
+  for (const m of vendMachines) drawOneVendLabel(m);
+}
+function drawOneVendLabel(m) {
+  const sx = wx(m.x + m.w / 2), sy = wy(m.y) - 12 + (m.labelDy || 0);
   if (sx < -120 || sx > VIEW_W + 120 || sy < -20 || sy > VIEW_H + 20) return;
   const now = performance.now();
-  const err = now < vendLabelErrUntil;
-  const color = err ? '#ff4d5e' : (vendCanBuy() ? '#f9c74f' : '#8f93a8');
-  const txt = `+${VEND_HEAL_AMOUNT} HP  ${vendPrice} PTS`;
+  const err = now < m.errUntil;
+  const color = err ? '#ff4d5e' : (vendCanBuy(m) ? '#f9c74f' : '#8f93a8');
+  const txt = m.sells === 'heal'
+    ? `+${VEND_HEAL_AMOUNT} HP  ${vendPrice} PTS`
+    : `${THROWABLES[m.sells].label}  ${throwablePrice(m.sells)} PTS`;
   ctx.save();
   ctx.font = '9px "Press Start 2P"';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -4112,6 +4554,208 @@ function drawBloodDecals() {
   ctx.restore();
 }
 
+// ─────────────────────────────────────────────────────────
+//  DRAW — THROWABLES (preview, flight, blast, scorch, drops, HUD button)
+// ─────────────────────────────────────────────────────────
+// The throwable's 24×24 sprite centred on (cx, cy), or a drawn pixel grenade
+// while the file is missing.
+function drawThrowableIcon(k, cx, cy, size, rot) {
+  const img = throwableImgs[k];
+  ctx.save();
+  ctx.translate(Math.round(cx), Math.round(cy));
+  if (rot) ctx.rotate(rot);
+  if (_sheetReady(img)) {
+    ctx.drawImage(img, -size / 2, -size / 2, size, size);
+  } else {
+    const u = size / 16;                                   // 16-unit pixel drawing
+    const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x * u - size / 2), Math.round(y * u - size / 2), Math.ceil(w * u), Math.ceil(h * u)); };
+    px(5, 1, 5, 2, '#9aa0a6'); px(10, 2, 3, 1, '#9aa0a6'); px(12, 3, 1, 3, '#9aa0a6'); // fuse head + lever
+    px(4, 5, 8, 9, '#5d7a3a'); px(5, 4, 6, 1, '#5d7a3a'); px(5, 14, 6, 1, '#5d7a3a');  // body
+    px(4, 7, 8, 1, '#3f5527'); px(4, 10, 8, 1, '#3f5527');                             // grooves
+    px(5, 5, 2, 2, '#86a85a');                                                          // shine
+  }
+  ctx.restore();
+}
+
+function inNadeHudButton(vx, vy) {
+  if (touchUiMQ.matches) return false;
+  const r = nadeHudRect();
+  return vx >= r.x && vx <= r.x + r.w && vy >= r.y && vy <= r.y + r.h;
+}
+// Desktop HUD grenade / guns button: bottom-left, just above the weapon readout.
+function nadeHudRect() {
+  const screenBtm = CROP_TOP + VIEW_H_DYN;
+  return { x: 8, y: screenBtm - 20 - 8 - 30, w: 112, h: 30 };
+}
+function drawNadeHudButton() {
+  const r = nadeHudRect(), n = throwableCount('grenade'), on = throwMode === 'grenade';
+  const T = THROWABLES.grenade;
+  ctx.save();
+  ctx.globalAlpha = (!on && n === 0) ? 0.4 : 1;
+  ctx.fillStyle = on ? 'rgba(240,138,44,0.30)' : 'rgba(5,5,10,0.55)';
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.strokeStyle = on ? '#f9c74f' : T.color; ctx.lineWidth = 1;
+  ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+  ctx.font = '9px "Press Start 2P"'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  if (on) {
+    ctx.fillStyle = '#f9c74f';
+    ctx.fillText('◂ GUNS', r.x + 8, r.y + r.h / 2 + 1);
+  } else {
+    drawThrowableIcon('grenade', r.x + 16, r.y + r.h / 2, 20, 0);
+    ctx.fillStyle = '#f9c74f';
+    ctx.fillText('x' + n, r.x + 30, r.y + r.h / 2 + 1);
+  }
+  ctx.font = '7px "Press Start 2P"'; ctx.textAlign = 'right';
+  ctx.globalAlpha *= 0.6;
+  ctx.fillText('[G]', r.x + r.w - 6, r.y + r.h / 2 + 1);
+  ctx.restore();
+}
+
+// Ground circle at the landing point showing the real blast radius — under the entities.
+function drawThrowPreviewGround() {
+  if (!throwMode || !throwAim.valid || gameOver) return;
+  const T = THROWABLES[throwMode];
+  const cx = wx(throwAim.x), cy = wy(throwAim.y), ready = canThrowNow(throwMode);
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1, 0.5);                       // ground perspective, like the vending glow
+  ctx.beginPath(); ctx.arc(0, 0, T.radius, 0, Math.PI * 2);
+  ctx.fillStyle = ready ? 'rgba(240,138,44,0.14)' : 'rgba(150,150,160,0.10)';
+  ctx.fill();
+  ctx.setLineDash([10, 8]); ctx.lineWidth = 3;
+  ctx.strokeStyle = ready ? 'rgba(249,170,80,0.85)' : 'rgba(170,170,180,0.6)';
+  ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = ready ? '#f9c74f' : '#9a9aa6';
+  ctx.fillRect(cx - 2, cy - 2, 4, 4);       // the exact landing point
+}
+// Dotted arc from the player's hand to the landing point — on top of everything.
+function drawThrowPreviewArc() {
+  if (!throwMode || !throwAim.valid || gameOver) return;
+  const k = throwMode, o = feetCenter(player);
+  const arcH = throwArcHeight(k, throwAim.dist || 0), ready = canThrowNow(k);
+  ctx.save();
+  ctx.fillStyle = ready ? 'rgba(249,199,79,0.9)' : 'rgba(170,170,180,0.6)';
+  const N = 18;
+  for (let i = 1; i < N; i++) {
+    const p = i / N;
+    const gx = o.x + (throwAim.x - o.x) * p, gy = o.y + (throwAim.y - o.y) * p;
+    const h = throwHeightAt(k, arcH, p);
+    ctx.fillRect(wx(gx) - 2, wy(gy - h) - 2, 4, 4);
+  }
+  ctx.restore();
+}
+
+// Grenades in flight: shadow on the ground (smaller the higher it is) + the spinning sprite.
+function drawProjectiles() {
+  for (const p of projectiles) {
+    const f = Math.min(1, p.t / p.flightMs);
+    const gx = p.sx + (p.tx - p.sx) * f, gy = p.sy + (p.ty - p.sy) * f;
+    const h = throwHeightAt(p.kind, p.arcH, f);
+    const sx = wx(gx), sy = wy(gy);
+    if (sx < -60 || sx > VIEW_W + 60 || sy < -260 || sy > VIEW_H + 60) continue;
+    const sh = Math.max(0.45, 1 - h / 220);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath(); ctx.ellipse(sx, sy, 9 * sh, 4 * sh, 0, 0, Math.PI * 2); ctx.fill();
+    const T = THROWABLES[p.kind];
+    drawThrowableIcon(p.kind, sx, sy - h, T.size, p.spin * (p.t / 1000) * Math.PI * 4);
+  }
+}
+
+// Procedural pixel burst: white flash → fireball blocks → expanding ground
+// ring → debris arcs → short smoke. All off the effect's start time.
+function drawExplosionEffect(e, t) {
+  const ms = t * e.duration, R = e.R;
+  const cx = wx(e.x), cy = wy(e.y);
+  if (cx < -R * 2 || cx > VIEW_W + R * 2 || cy < -R * 2 || cy > VIEW_H + R * 2) return;
+  ctx.save();
+  // smoke (behind the fire)
+  if (ms > 120) {
+    const k = Math.min(1, (ms - 120) / (e.duration - 120));
+    for (const s of e.smoke) {
+      const r = s.r * (0.6 + 0.8 * k);
+      ctx.globalAlpha = 0.45 * (1 - k);
+      ctx.fillStyle = k < 0.3 ? '#5a5048' : '#47464c';
+      const x = Math.round(cx + s.ox * (1 + k)), y = Math.round(cy + s.oy - 14 - s.rise * k);
+      ctx.fillRect(x - r, y - r * 0.8, r * 2, r * 1.6);
+    }
+  }
+  // ground shock ring
+  if (ms < 360) {
+    const k = ms / 360, ease = 1 - Math.pow(1 - k, 2);
+    ctx.globalAlpha = 0.8 * (1 - k);
+    ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = Math.max(1, 5 * (1 - k));
+    ctx.beginPath(); ctx.ellipse(cx, cy, R * ease, R * 0.5 * ease, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+  // fireball blocks
+  if (ms < 420) {
+    const k = ms / 420;
+    for (const b of e.fire) {
+      const d = R * b.d * (0.4 + 0.6 * Math.min(1, k * 2.2));
+      const s = Math.max(2, Math.round(b.s * (1 - k * 0.8)));
+      ctx.globalAlpha = 1 - k * 0.7;
+      ctx.fillStyle = k < 0.25 ? '#fff3c4' : (k < 0.55 ? '#ffb347' : '#e8572a');
+      ctx.fillRect(Math.round(cx + Math.cos(b.a) * d - s / 2), Math.round(cy + Math.sin(b.a) * d * 0.5 - 18 * (1 - k) - s / 2), s, s);
+    }
+  }
+  // white-hot flash
+  if (ms < 110) {
+    const k = ms / 110;
+    ctx.globalAlpha = 1 - k;
+    ctx.fillStyle = '#fffbe8';
+    const w = Math.round(R * 0.7 * (0.6 + 0.4 * k)), h = Math.round(w * 0.6);
+    ctx.fillRect(cx - w / 2, cy - 16 - h / 2, w, h);
+    ctx.fillRect(cx - w / 4, cy - 16 - h, w / 2, h * 2);
+  }
+  // debris (ground-plane drift + a little hop with gravity)
+  if (ms < 760) {
+    const k = ms / 760;
+    for (const d of e.debris) {
+      const z = Math.max(0, d.vz * ms - 0.0011 * ms * ms);
+      ctx.globalAlpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+      ctx.fillStyle = d.c;
+      ctx.fillRect(Math.round(cx + d.vx * ms), Math.round(cy + d.vy * ms - z), d.s, d.s);
+    }
+  }
+  ctx.restore();
+}
+
+// Scorch marks — under every entity, fade out like the blood decals.
+function drawScorchDecals() {
+  const now = performance.now();
+  for (let i = scorchDecals.length - 1; i >= 0; i--) {
+    if (now - scorchDecals[i].born >= HIT_FX.decalFadeMs) swapRemove(scorchDecals, i);
+  }
+  if (!scorchDecals.length) return;
+  ctx.save();
+  for (const d of scorchDecals) {
+    const age = (now - d.born) / HIT_FX.decalFadeMs;
+    ctx.fillStyle = `rgba(18,14,12,${(0.7 * (1 - age)).toFixed(3)})`;
+    const bx = wx(d.x), by = wy(d.y);
+    for (const b of d.blobs) ctx.fillRect(bx + b.ox, by + b.oy, b.w, b.h);
+  }
+  ctx.restore();
+}
+
+// A drop on the ground: bobbing icon over a shadow; blinks its last DROP_BLINK_MS.
+function drawDrop(d) {
+  const left = d.life - (gameMs - d.born);
+  if (left < DROP_BLINK_MS && Math.floor(left / 120) % 2 === 0) return;
+  const sx = wx(d.x), sy = wy(d.y);
+  if (sx < -40 || sx > VIEW_W + 40 || sy < -60 || sy > VIEW_H + 40) return;
+  const bob = Math.round(Math.sin(gameMs / 260) * 3);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(sx, sy, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
+  if (THROWABLES[d.kind]) {
+    ctx.save();
+    ctx.globalAlpha = 0.35 + 0.2 * Math.sin(gameMs / 200);   // soft glow so it reads at night
+    ctx.fillStyle = THROWABLES[d.kind].color;
+    ctx.beginPath(); ctx.ellipse(sx, sy - 14 + bob, 15, 15, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    drawThrowableIcon(d.kind, sx, sy - 14 + bob, 22, 0);
+  }
+}
+
 // ── Blood particles + damage numbers — drawn on top, after the entities ──
 function drawBloodParticles() {
   const now = performance.now();
@@ -4198,6 +4842,8 @@ function drawEffects() {
       drawTracerEffect(e, t);
     } else if (e.type === 'death') {
       drawDeathEffect(e, t);
+    } else if (e.type === 'explosion') {
+      drawExplosionEffect(e, t);
     }
   }
   if (hoseBeam.facing !== 'up') drawHoseBeam();
@@ -4515,7 +5161,7 @@ function drawHUD() {
     const _r = weaponReadout(performance.now());
     const _isHose = _r.hose;
     const _labelW = ctx.measureText(_r.label).width;
-    const _hint = 'Q SWITCH · R RELOAD';
+    const _hint = throwMode ? 'CLICK THROW · G/Q GUNS' : 'Q SWITCH · R RELOAD';
     ctx.font = '7px "Press Start 2P"';
     const _hintW = ctx.measureText(_hint).width;
     ctx.font = '9px "Press Start 2P"';
@@ -4547,6 +5193,7 @@ function drawHUD() {
     ctx.fillStyle = '#f9c74f';
     ctx.fillText(_hint, _mainW + 10, screenBtm - 10);
     ctx.globalAlpha = 1;
+    drawNadeHudButton();
   }
 
   if (gameStarted) drawWaveBanner();
@@ -4556,7 +5203,7 @@ function drawHUD() {
 // lines reaching past it) AIM_LINE_LENGTH from the muzzle along aimAngle. Only while aiming with the
 // right stick or the mouse (not in the release window, not keyboard-only play).
 function drawAimLine() {
-  if (gameOver || tapPromptActive) return;
+  if (gameOver || tapPromptActive || throwMode) return;   // grenade mode draws its own arc
   if (aim.mode !== 'stick' && aim.mode !== 'mouse') return;
   const m = muzzlePoint();
   const ex = wx(m.x) + Math.cos(player.aimAngle) * AIM_LINE_LENGTH;
@@ -4582,6 +5229,7 @@ function drawAimLine() {
 // ─────────────────────────────────────────────────────────
 function render() {
   updateBuyButton();
+  updateNadeButton();
   updateSecretFx(performance.now());
   ctx.clearRect(0, 0, VIEW_W, VIEW_H);
   ctx.imageSmoothingEnabled = false;
@@ -4595,7 +5243,9 @@ function render() {
   drawBackground();
   drawVendingGlow();  // ground glow in front of the machine — under every entity
   drawBloodDecals(); // ground splats — under every entity
+  drawScorchDecals(); // grenade scorch marks — under every entity
   drawEjecta(true);  // dropped mags / shells that have landed — also under every entity
+  drawThrowPreviewGround(); // grenade mode: blast-radius circle at the landing point
 
   drawAimLine(); // faint indicator — under every entity, zombies included
 
@@ -4630,6 +5280,8 @@ function render() {
   for (const b of bodies) {
     renderList.push({ baseY: zombieBaseY(b), fn: () => drawBody(b) });
   }
+  // Drops on the ground (grenades, …).
+  for (const d of drops) renderList.push({ baseY: d.y, fn: () => drawDrop(d) });
   // A hit's tracer line ends inside the zombie's body, so it's slotted just
   // BEHIND that zombie (even one that this very hit killed — its last
   // position is still on the effect's target).
@@ -4656,9 +5308,11 @@ function render() {
   renderList.sort((a, b) => a.baseY - b.baseY);
   for (const item of renderList) item.fn();
 
+  drawProjectiles();      // grenades in the air fly over everything
   // Combat FX draw on top of everything — transient, screen-space overlay.
   drawEffects();
   drawEjecta(false); // mags / shells still in the air
+  drawThrowPreviewArc();  // grenade mode: dotted arc hand → landing point
   drawVendingLabel();
   drawVendRing();
   drawReloadRing();
@@ -5179,6 +5833,7 @@ function triggerGameOver() {
   if (gameOver) return;
   gameOver = true;
   vendBuy = null;
+  throwMode = null; throwAim.valid = false;   // grenade preview off behind the overlay
   cancelWeaponFx();
   if (hose.voice) { hose.voice.stop(80); hose.voice = null; }
   hoseBeam.alpha = 0;
@@ -5215,6 +5870,7 @@ function resetGame() {
 
   zombies.length = 0;
   bodies.length = 0;
+  resetThrowables();   // carried grenades, flights, scorch, drops, grenade price, grenade mode
   effects.length = 0;
   bloodParticles.length = 0;
   bloodDecals.length = 0;
@@ -5224,7 +5880,8 @@ function resetGame() {
   score = 0;
   waveScoreEarned = 0; scoreEarnedLastWave = 0;
   potionsBoughtThisRun = 0; totalSpent = 0; runKills = 0;
-  vendBuy = null; vendLabelErrUntil = 0; floatTexts.length = 0;
+  vendBuy = null; floatTexts.length = 0;
+  for (const m of vendMachines) m.errUntil = 0;
   // secret hydrant + hose: new run → hydrant restored, hose gone, tank full
   secretHp = SECRET_HP; secretBroken = false; secretLastHit = 0; secretFlashUntil = 0; secretShakeStart = 0;
   if (secretHydrant) secretHydrant.collision = secretHydrant.origCollision; // solid again
