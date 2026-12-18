@@ -818,6 +818,35 @@ const DRACO_KNOCKBACK   = { A: 55,  B: 9,  C: 35 };
 const KNOCKBACK_STACK_CAP = 90;
 // ═══════════════════════════ end tweak zone ═══════════════════════════
 
+// ╔═══════════════════════════════════════════════════════════════════╗
+// ║  ★★★  TWEAK ZONE — THROW (a hit big enough to launch a body)  ★★★  ║
+// ╚═══════════════════════════════════════════════════════════════════╝
+// One shared system for zombies, the player and dead bodies (see
+// throwZombie / zombieHitPush / throwPlayer / pushFromForce below).
+// A push (px) >= minPush throws; below it a zombie gets today's knockback slide.
+//   AIR  — travels `push` px (capped at maxPush) over flightMs. The arc
+//          height is drawing only: x/y stay on the ground.
+//   DOWN — lies still for zombieDownMs / playerDownMs (corpses: corpseMs).
+//   UP   — normal again (first stepping clear of anyone it landed on).
+// All phase timers run off the update dt, so hitstop / a hidden tab can't skip them.
+const THROW = {
+  minPush:       180,   // px — push at or above this = thrown, below = the normal slide
+  maxPush:       420,   // px — longest throw
+  flightMs:      450,
+  height:        70,    // px at the top of the arc (draw only)
+  zombieDownMs:  1000,  // on the ground before getting up
+  playerDownMs:  500,
+  playerSafeMs:  700,   // no damage for this long after the player stands up
+  corpseMs:      1000,  // a dead body's lifetime after it lands (or dies, if already down)
+  weight:        { A: 1, B: 2, C: 1 },  // explosions / the van: push = force / weight (player = 1)
+  // extras
+  corpseMax:     30,    // dead bodies alive at once (15 on touch devices), oldest removed first
+  corpseBlinkMs: 400,   // a dead body blinks for its last this-many ms
+  separateSpeed: 3,     // px per frame a body that stood up inside someone steps apart at
+  shadowShrink:  0.3,   // the ground shadow is this much smaller at the top of the arc
+  stepPx:        8,     // flight movement is checked in steps of at most this (no tunnelling through poles)
+};
+
 // Per-tier knockback is the approximate total px a zombie travels over
 // KNOCKBACK_STAGGER_DURATION (see applyZombieKnockback) — A/B (weakest/mid)
 // get shoved the most, C (toughest) barely budges.
@@ -1242,6 +1271,17 @@ for (let s = 0; s < SKIN_LETTERS.length; s++) {
   }
 }
 
+// Knocked-down sheets (THROW): 512×256, frame 0 = in the air, frame 1 = on
+// the ground, head pointing left (mirrored in code). Not built yet — they 404
+// once at load like the other optional sheets, and drawThrownBody() rotates
+// the normal front-facing frame instead until a file is there.
+const zombieDownImgs = {
+  A: loadImg('assets/zombieAdown.png'),
+  B: loadImg('assets/zombieBdown.png'),
+  C: loadImg('assets/zombieCdown.png'),
+};
+const skinDownImgs = SKIN_LETTERS.map(l => loadImg(`assets/skin${l}down.png`)); // by skin index
+
 // ─────────────────────────────────────────────────────────
 //  SCENE OBJECTS — populated once WORLD_W/WORLD_H are known
 // ─────────────────────────────────────────────────────────
@@ -1360,6 +1400,10 @@ const player = {
   aimFacing: 'down',     // sprite row ('up'|'down'|'left'|'right') derived from aimAngle; not drawn from yet
   hp: PLAYER_MAX_HP,
   invulnUntil: 0, // performance.now() timestamp — i-frames until this passes
+  // THROW state (see the THROW block): thr = null | { phase: 'air'|'down', ... } while
+  // launched / lying; ghost = just stood up inside someone, non-solid until clear;
+  // safeMs = no-damage time left after standing up (counted off dt).
+  thr: null, ghost: false, safeMs: 0, thrResumeReload: false,
 };
 
 // ─────────────────────────────────────────────────────────
@@ -1420,7 +1464,7 @@ function vendInRange() { return !!vendingObj && !gameOver && vendDistance() <= V
 function vendCanBuy()  { return score >= vendPrice && player.hp < PLAYER_MAX_HP; }
 
 function tryVend() {
-  if (gameOver || vendBuy || !vendInRange()) return false;
+  if (gameOver || vendBuy || player.thr || !vendInRange()) return false;
   const now = performance.now();
   if (!vendCanBuy()) {
     vendLabelErrUntil = now + VEND_ERR_FLASH_MS;
@@ -1507,7 +1551,9 @@ function rectsOverlap(a, b) {
 // checks below — otherwise nothing could ever move, since it would always
 // be "colliding" with its own feet rect. Omit `self` (e.g. from
 // pickSpawnPoint, which isn't moving anything) to check against everyone.
-function wouldCollide(px, py, self) {
+// Static geometry only: buildings, poles, hydrants, the vending machine and
+// the map edges. Leaves the tested feet rect in _candFeet.
+function hitsStatic(px, py) {
   const feet = _candFeet;
   feet.x = px + FEET_MARGIN; feet.y = py + FEET_OY;
 
@@ -1520,16 +1566,32 @@ function wouldCollide(px, py, self) {
   if (feet.x + feet.w > WORLD_W - WORLD_MARGIN) return true;
   if (feet.y < WORLD_MARGIN) return true;
   if (feet.y + feet.h > WORLD_H - WORLD_MARGIN) return true;
+  return false;
+}
+
+// Bodies in the air, lying down, or just stood up inside someone (ghost) are
+// not solid: others walk over them and they pass over others.
+function isSolid(e) { return !e.thr && !e.ghost; }
+
+function wouldCollide(px, py, self) {
+  if (hitsStatic(px, py)) return true;
+  // A flying / lying body only ever meets static geometry.
+  if (self && self.thr) return false;
+  const feet = _candFeet;
+  // A ghost ignores whoever it's still overlapping (so it can step clear of
+  // them) but can't walk into anyone new.
+  const ghostFeet = (self && self.ghost) ? feetOf(self) : null;
 
   // The player and every zombie are solid too — the player can't walk
   // through a zombie, and zombies can't stack on the player or each other.
-  if (self !== player && rectsOverlap(feet, feetOf(player))) return true;
+  if (self !== player && isSolid(player) && rectsOverlap(feet, feetOf(player))
+      && !(ghostFeet && rectsOverlap(ghostFeet, feetOf(player)))) return true;
   for (const z of zombies) {
-    if (z === self) continue;
+    if (z === self || !isSolid(z)) continue;
     // Cheap reject before the rect test: feet rects only overlap if the sprites are this close.
     const dx = z.x - px, dy = z.y - py;
     if (dx > PW || dx < -PW || dy > FEET_H * 2 || dy < -FEET_H * 2) continue;
-    if (rectsOverlap(feet, feetOf(z))) return true;
+    if (rectsOverlap(feet, feetOf(z)) && !(ghostFeet && rectsOverlap(ghostFeet, feetOf(z)))) return true;
   }
 
   return false;
@@ -1592,6 +1654,8 @@ function spawnZombie(tier, wave) {
     staggeredUntil: 0, knockbackDirX: 0, knockbackDirY: 0, knockbackSpeed: 0,
     // Visual-only hit reaction state (see HIT_FX / spawnHitFx).
     lastHitAt: 0, flashUntil: 0, shakeStart: 0,
+    // THROW state — same fields as on the player.
+    thr: null, ghost: false,
   };
 }
 
@@ -1599,6 +1663,21 @@ function zombieBaseY(z) { return z.y + FEET_OY + FEET_H; }
 
 function updateZombie(z, dt) {
   const now = performance.now();
+
+  // Thrown (see THROW): the flight / lying down replaces everything else.
+  if (z.thr) {
+    if (stepThrow(z, dt * 16.667) === 'up') {
+      z.thr = null;
+      z.ghost = true;                    // separateGhost() makes it solid again once clear
+      z._stuckX = z.x; z._stuckY = z.y; z._stuckSince = now;
+    }
+    return;
+  }
+  // Stood up inside someone: step clear first, then chase.
+  if (z.ghost) {
+    separateGhost(z, dt);
+    if (z.ghost) return;
+  }
 
   // Knocked back (shotgun hit) — the push drives movement instead of the
   // normal chase-toward-player logic entirely, decaying linearly to zero
@@ -1682,6 +1761,7 @@ function damageZombie(z, dmg, shotAngle, water) {
   const idx = zombies.indexOf(z);
   if (idx === -1) return; // already removed (e.g. a shotgun blast hit it twice)
   zombies.splice(idx, 1);
+  spawnBody(z, shotAngle);   // leaves a body (finishes its flight first if it was thrown)
   runKills++;
   TanaAudio.play('zombie_death');
   TanaAudio.play('score_tick');
@@ -1721,12 +1801,19 @@ function swapRemove(arr, i) { arr[i] = arr[arr.length - 1]; arr.pop(); }
 if (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
   HIT_FX.particleMax = 300;
   HIT_FX.decalMax    = 40;
+  THROW.corpseMax    = 15;
 }
 
 function _rr(range) { return range[0] + Math.random() * (range[1] - range[0]); }
 function _ri(range) { return Math.floor(_rr([range[0], range[1] + 1])); }
 
-function zombieBodyCenter(z) { return { x: z.x + PW / 2, y: z.y + PH * 0.45 }; }
+function zombieBodyCenter(z) { return { x: z.x + PW / 2, y: thrownBodyY(z, 0.45) }; }
+// Body point at `frac` of the sprite height, following a thrown body up the
+// arc / down onto the ground (lying flat its middle is PW/2 above the feet line).
+function thrownBodyY(z, frac) {
+  if (z.thr && z.thr.phase === 'down') return z.y + PH - PW / 2;
+  return z.y + PH * frac - throwLift(z);
+}
 
 function spawnHitFx(z, dmg, shotAngle, killed, water) {
   const now = performance.now();
@@ -1878,7 +1965,7 @@ function checkHosePickup() {
 function updateHose(dt, now) {
   const dtSec = dt * 16.667 / 1000;
   const equipped = currentWeapon === 'hose' && unlockedWeapons.has('hose');
-  const want = equipped && fireHeld && !vendBuy && !gameOver;
+  const want = equipped && fireHeld && !vendBuy && !gameOver && !player.thr;
   if (hose.sputter && hose.tank > HOSE_SPUTTER_RECOVER) hose.sputter = false;
   const spraying = want && !hose.sputter && hose.tank > 0;
 
@@ -1948,8 +2035,10 @@ function applyHose(angle, half, dt, now) {
     const push = HOSE_PUSH_NEAR * (1 + (HOSE_PUSH_MIN_FRAC - 1) * Math.min(1, dist / HOSE_RANGE))
                * (HOSE_RESIST[z.tier] != null ? HOSE_RESIST[z.tier] : 1) * dt;
     const px = ux * push, py = uy * push;
-    if (!wouldCollide(z.x + px, z.y, z)) z.x += px;
-    if (!wouldCollide(z.x, z.y + py, z)) z.y += py;
+    if (!z.thr) { // a flying / lying body isn't shoved (still takes the damage below)
+      if (!wouldCollide(z.x + px, z.y, z)) z.x += px;
+      if (!wouldCollide(z.x, z.y + py, z)) z.y += py;
+    }
 
     if (!tick) continue;
     // Splash on the zombie being hit.
@@ -2101,7 +2190,7 @@ function currentShakeOffset() {
 // is ADDED to its remaining push velocity instead of replacing it, capped at
 // KNOCKBACK_STACK_CAP, so sustained fire keeps driving it back.
 function applyZombieKnockback(z, sourceX, sourceY, amount, stack) {
-  if (!amount) return;
+  if (!amount || z.thr) return; // flying / lying: the throw owns its movement
   // sourceX/sourceY (fireWeapon's originX/originY) are feet-centered, so
   // measure the zombie the same way — matches how fireWeapon() itself
   // measured it for the cone/distance check — rather than its raw
@@ -2137,6 +2226,200 @@ function applyZombieKnockback(z, sourceX, sourceY, amount, stack) {
 }
 
 // ─────────────────────────────────────────────────────────
+//  THROW — one shared system (constants: the THROW block). Works on any
+//  object with x/y (the player, a zombie, a dead body) by giving it a `thr`:
+//    { phase: 'air' | 'down', t: ms in this phase, push, done: px travelled,
+//      dirX, dirY (unit), downMs, flip (true = head drawn pointing right) }
+//
+//  Entry points for weapons / explosions / the van / a boss:
+//    zombieHitPush(z, srcX, srcY, push, stack)  push >= minPush → thrown, else knockback slide
+//    throwZombie(z, dirX, dirY, push)            throw only (returns false below minPush)
+//    applyPlayerDamage(dmg, source, push)        damage + throw (lethal → game over on landing)
+//    throwPlayer(dirX, dirY, push)               throw only, no damage
+//    pushFromForce(entity, force)                force / THROW.weight[tier] (player weight 1)
+//  A hit that should throw AND kill a zombie: throw first, then damageZombie —
+//  the dead body carries on the flight.
+// ─────────────────────────────────────────────────────────
+function feetCenter(e) { return { x: e.x + PW / 2, y: e.y + FEET_OY + FEET_H / 2 }; }
+
+function pushFromForce(e, force) {
+  const w = e === player ? 1 : (THROW.weight[e.tier] || 1);
+  return force / w;
+}
+
+// Height above the ground right now (draw only — x/y never leave the ground).
+function throwLift(e) {
+  const th = e.thr;
+  if (!th || th.phase !== 'air') return 0;
+  const p = th.t / THROW.flightMs;
+  return THROW.height * 4 * p * (1 - p);
+}
+
+function startThrow(e, dirX, dirY, push, downMs) {
+  const len = Math.hypot(dirX, dirY);
+  if (len > 0.0001) { dirX /= len; dirY /= len; }
+  else { const a = Math.random() * Math.PI * 2; dirX = Math.cos(a); dirY = Math.sin(a); }
+  e.ghost = false; e._sepDir = null;
+  e.thr = {
+    phase: 'air', t: 0, push: Math.min(push, THROW.maxPush), done: 0, dirX, dirY, downMs,
+    // Down sprites have the head pointing left: mirror when flying right so the head points away from the hit.
+    flip: dirX > 0.0001 || (Math.abs(dirX) <= 0.0001 && Math.random() < 0.5),
+  };
+  return e.thr;
+}
+
+// Advances e.thr by dtMs. In the air, moves along the throw against static
+// geometry only, axis-separated in small steps (slides along walls, never
+// lands inside one). Returns 'landed' on the frame it touches down, 'up'
+// once the down time is over, else null.
+function stepThrow(e, dtMs) {
+  const th = e.thr;
+  if (th.phase === 'air') {
+    th.t = Math.min(THROW.flightMs, th.t + dtMs);
+    const target = th.push * (th.t / THROW.flightMs);
+    let left = target - th.done;
+    th.done = target;
+    while (left > 0.0001) {
+      const s = Math.min(left, THROW.stepPx);
+      left -= s;
+      const mx = th.dirX * s, my = th.dirY * s;
+      if (mx && !hitsStatic(e.x + mx, e.y)) e.x += mx;
+      if (my && !hitsStatic(e.x, e.y + my)) e.y += my;
+    }
+    if (th.t >= THROW.flightMs) { th.phase = 'down'; th.t = 0; return 'landed'; }
+    return null;
+  }
+  th.t += dtMs;
+  return th.t >= th.downMs ? 'up' : null;
+}
+
+// Stood up inside someone: step away from everyone still overlapping (other
+// ghosts included), staying non-solid until clear — nobody gets stuck together.
+// The escape direction is picked once (away from the overlaps) and kept, so
+// it walks straight out of a crowd instead of bouncing between two bodies;
+// only static geometry stops it (then it turns 90°).
+function separateGhost(e, dt) {
+  const f = feetOf(e);
+  let ax = 0, ay = 0, n = 0;
+  const check = o => {
+    if (o === e || o.thr || !rectsOverlap(f, feetOf(o))) return;
+    ax += e.x - o.x; ay += e.y - o.y; n++;
+  };
+  check(player);
+  for (const z of zombies) check(z);
+  if (!n) { e.ghost = false; e._sepDir = null; return; }
+  if (!e._sepDir) {
+    let len = Math.hypot(ax, ay);
+    if (len < 0.01) { const a = Math.random() * Math.PI * 2; ax = Math.cos(a); ay = Math.sin(a); len = 1; }
+    e._sepDir = { x: ax / len, y: ay / len };
+  }
+  const step = THROW.separateSpeed * dt;
+  const sx = e._sepDir.x * step, sy = e._sepDir.y * step;
+  let moved = false;
+  if (Math.abs(sx) > 0.001 && !hitsStatic(e.x + sx, e.y)) { e.x += sx; moved = true; }
+  if (Math.abs(sy) > 0.001 && !hitsStatic(e.x, e.y + sy)) { e.y += sy; moved = true; }
+  if (!moved) e._sepDir = { x: -e._sepDir.y, y: e._sepDir.x }; // walled in that way — turn
+}
+
+// Launches a living zombie. A zombie already flying / lying isn't restarted.
+function throwZombie(z, dirX, dirY, push) {
+  if (z.thr || !(push >= THROW.minPush)) return false;
+  z.staggeredUntil = 0; z.hoseHoldUntil = 0;
+  startThrow(z, dirX, dirY, push, THROW.zombieDownMs);
+  return true;
+}
+
+// The one call for "this hit pushes the zombie away from (srcX, srcY) by
+// `push` px": a throw at/above minPush, otherwise today's knockback slide.
+function zombieHitPush(z, srcX, srcY, push, stack) {
+  if (push >= THROW.minPush) {
+    const c = feetCenter(z);
+    return throwZombie(z, c.x - srcX, c.y - srcY, push);
+  }
+  applyZombieKnockback(z, srcX, srcY, push, stack);
+  return false;
+}
+
+// Launches the player (no damage — applyPlayerDamage passes a push for a
+// damaging throw). A purchase in progress cancels; a running reload stops
+// and restarts on standing up. dieOnLand: the hit was lethal — game over
+// fires on landing (once).
+function throwPlayer(dirX, dirY, push, dieOnLand) {
+  if (player.thr || !(push >= THROW.minPush)) return false;
+  cancelVend();
+  player.thrResumeReload = !!reload;
+  cancelReload();
+  startThrow(player, dirX, dirY, push, THROW.playerDownMs);
+  player.thr.dieOnLand = !!dieOnLand;
+  player.moving = false;
+  return true;
+}
+
+// Per update(), after the player's own movement.
+function updatePlayerThrow(dt) {
+  const dtMs = dt * 16.667;
+  if (player.thr) {
+    const r = stepThrow(player, dtMs);
+    if (r === 'landed' && player.thr.dieOnLand) {
+      player.thr.dieOnLand = false;
+      triggerGameOver();
+    } else if (r === 'up') {
+      player.thr = null;
+      player.ghost = true;            // separateGhost() makes it solid again once clear
+      player.safeMs = THROW.playerSafeMs;
+      if (player.thrResumeReload) { player.thrResumeReload = false; startReload(); }
+    }
+  } else if (player.ghost) {
+    separateGhost(player, dt);
+  }
+  if (player.safeMs > 0) player.safeMs = Math.max(0, player.safeMs - dtMs);
+}
+
+// ── Dead bodies — their own list, so aiming, tracers, wave clear and
+//    collision never see them. Drawn with the knocked-down sprite. ──
+const bodies = []; // { tier, x, y, facing, animFrame, thr }
+
+function spawnBody(z, shotAngle) {
+  let th;
+  if (z.thr) {
+    th = Object.assign({}, z.thr);          // killed mid-throw: the body finishes the flight
+    if (th.phase === 'down') th.t = 0;      // already down: lifetime counts from the death
+  } else {
+    const a = shotAngle != null ? shotAngle : Math.random() * Math.PI * 2;
+    th = { phase: 'down', t: 0, push: 0, done: 0, dirX: Math.cos(a), dirY: Math.sin(a), flip: Math.cos(a) > 0 };
+  }
+  th.downMs = THROW.corpseMs;
+  while (bodies.length >= THROW.corpseMax) bodies.shift(); // oldest removed first
+  bodies.push({ tier: z.tier, x: z.x, y: z.y, facing: z.facing, animFrame: z.animFrame, thr: th });
+}
+
+function updateBodies(dt) {
+  const dtMs = dt * 16.667;
+  for (let i = bodies.length - 1; i >= 0; i--) {
+    if (stepThrow(bodies[i], dtMs) === 'up') bodies.splice(i, 1); // its "getting up" is vanishing
+  }
+}
+
+// DEV (T / Y keys) — exercise the system before any weapon throws.
+function devThrowPlayer() {
+  const p = feetCenter(player);
+  let best = null, bestD = Infinity;
+  for (const z of zombies) {
+    const c = feetCenter(z), d = Math.hypot(c.x - p.x, c.y - p.y);
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  // No zombie around: a random direction (startThrow picks one for a zero vector).
+  throwPlayer(best ? p.x - best.x : 0, best ? p.y - best.y : 0, 300);
+}
+function devThrowZombies() {
+  const p = feetCenter(player);
+  for (const z of zombies) {
+    const c = feetCenter(z);
+    if (Math.hypot(c.x - p.x, c.y - p.y) <= 250) throwZombie(z, c.x - p.x, c.y - p.y, 300);
+  }
+}
+
+// ─────────────────────────────────────────────────────────
 //  PLAYER HP — zombie contact damage + knockback + i-frames
 // ─────────────────────────────────────────────────────────
 
@@ -2154,9 +2437,10 @@ function applyZombieKnockback(z, sourceX, sourceY, amount, stack) {
 const CONTACT_TOUCH_BUFFER = 12; // px
 
 function checkZombieContact(now) {
-  if (gameOver || now < player.invulnUntil) return;
+  if (gameOver || now < player.invulnUntil || player.thr || player.safeMs > 0) return;
   const pFeetTouch = inflateRect(playerFeetRect(), CONTACT_TOUCH_BUFFER);
   for (const z of zombies) {
+    if (z.thr || z.ghost) continue;                        // flying / lying / still stepping clear: harmless
     if (!rectsOverlap(pFeetTouch, feetOf(z))) continue;   // zombies share the player's feet geometry
     applyPlayerDamage(z.damage, z);
     return; // one hit per frame even if several zombies are touching
@@ -2167,13 +2451,20 @@ function inflateRect(r, amt) {
   return { x: r.x - amt, y: r.y - amt, w: r.w + amt * 2, h: r.h + amt * 2 };
 }
 
-function applyPlayerDamage(dmg, source) {
+// throwPush (optional, px): at/above THROW.minPush the hit also launches the
+// player away from `source`; if it was lethal, game over waits for the landing.
+function applyPlayerDamage(dmg, source, throwPush) {
+  if (player.thr || player.safeMs > 0) return; // flying, down, or just got up: no damage
   cancelVend();
   TanaAudio.play('player_hurt');
   player.hp = Math.max(0, player.hp - dmg);
   player.invulnUntil = performance.now() + PLAYER_INVULN_DURATION;
 
   const dx = player.x - source.x, dy = player.y - source.y;
+  if (throwPush >= THROW.minPush) {
+    throwPlayer(dx, dy, throwPush, player.hp <= 0);
+    return;
+  }
   const dist = Math.hypot(dx, dy) || 1;
   const kx = (dx / dist) * PLAYER_KNOCKBACK;
   const ky = (dy / dist) * PLAYER_KNOCKBACK;
@@ -2352,7 +2643,7 @@ function startReload() {
 // Can a manual reload start right now? (Drives the weapon bar's ↻ dimming too.)
 function reloadAvailable() {
   const mg = MAGS[currentWeapon];
-  return !!mg && !reload && ammo[currentWeapon] < mg.size && !gameOver && !tapPromptActive && !vendBuy;
+  return !!mg && !reload && ammo[currentWeapon] < mg.size && !gameOver && !tapPromptActive && !vendBuy && !player.thr;
 }
 
 // R key / the weapon bar's ↻ button. Only with a non-full mag and no reload running.
@@ -2996,6 +3287,13 @@ window.addEventListener('keydown', e => {
   if (DEV_MODE && (e.key === 'h' || e.key === 'H') && !gameOver) {
     applyPlayerDamage(25, { x: player.x + PW, y: player.y });
   }
+  // DEBUG — THROW: T launches the player away from the nearest zombie, Y
+  // launches every zombie within 250 px away from the player (push 300 each).
+  const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
+  if (DEV_MODE && !gameOver && !e.repeat && !typing) {
+    if (e.key === 't' || e.key === 'T') devThrowPlayer();
+    if (e.key === 'y' || e.key === 'Y') devThrowZombies();
+  }
   // Manual weapon switch — cycles to the next unlocked weapon.
   if (e.key === 'q' || e.key === 'Q') switchToNextWeapon();
   // Vending machine (when within VEND_RANGE). Ignore while typing a name.
@@ -3304,6 +3602,9 @@ function update(dt = 1) {
 
   // Frozen at the machine while a purchase is in progress.
   if (vendBuy) { vx = vy = 0; ix = iy = 0; }
+  // Thrown (flying / lying down): no moving either. Held fire / stick input is
+  // left untouched, so it picks up again the moment the player is up.
+  if (player.thr) { vx = vy = 0; ix = iy = 0; }
 
   // Slower while the trigger is held (keyboard and stick alike); full speed
   // returns the instant fire is released.
@@ -3323,6 +3624,8 @@ function update(dt = 1) {
   // zombie's) edge instead of stopping dead when moving diagonally into it.
   if (vx !== 0 && !wouldCollide(player.x + vx, player.y, player)) player.x += vx;
   if (vy !== 0 && !wouldCollide(player.x, player.y + vy, player)) player.y += vy;
+
+  updatePlayerThrow(dt); // flight / down / stand-up / stepping clear (THROW)
 
   const moving = Math.abs(vx) > 0.1 || Math.abs(vy) > 0.1;
   player.moving = moving;
@@ -3344,6 +3647,7 @@ function update(dt = 1) {
 
   if (gameStarted) updateWave();
   for (const z of zombies) updateZombie(z, dt);
+  updateBodies(dt);
   checkZombieContact(performance.now());
 
   // Firing happens after the zombie-update pass above (a kill splices
@@ -3352,7 +3656,7 @@ function update(dt = 1) {
   updateHose(dt, performance.now());
   // Reload first, so a reload that completes this frame lets a held trigger fire at once.
   updateReload(performance.now());
-  if (fireHeld && !vendBuy && currentWeapon !== 'hose') tryFire(performance.now());
+  if (fireHeld && !vendBuy && !player.thr && currentWeapon !== 'hose') tryFire(performance.now());
   pruneEffects();
   pruneEjecta(performance.now());
 }
@@ -3566,8 +3870,16 @@ function drawPlayer() {
     sy -= Math.round(Math.sin(lastShot.angle) * HIT_FX.recoilPx);
   }
 
-  // Invulnerability i-frames read as a fast blink after taking a hit.
-  const invuln = performance.now() < player.invulnUntil;
+  // Thrown: the knocked-down pose, name tag riding along (no blink — nothing can hurt it now).
+  if (player.thr) {
+    const skinDown = skinDownImgs[playerSkin];
+    drawThrownBody(player, sx, sy, 0, 0, skinDown, currentPlayerImg(), 0, false, '#e94560');
+    drawPlayerNameTag(sx, thrownTopY(player, sy));
+    return;
+  }
+
+  // Invulnerability i-frames (and the safe window after getting up) read as a fast blink.
+  const invuln = performance.now() < player.invulnUntil || player.safeMs > 0;
   if (invuln && Math.floor(performance.now() / 80) % 2 === 0) return;
 
   ctx.fillStyle = 'rgba(0,0,0,0.30)';
@@ -3598,7 +3910,12 @@ function drawPlayer() {
     ctx.fillRect(sx + 4, sy + PH * 0.35, PW - 8, PH * 0.65);
   }
 
-  // Overhead name: the shared tag (assets/nametag.js) — gold + check badge when it's the account's name.
+  drawPlayerNameTag(sx, sy);
+}
+
+// Overhead name: the shared tag (assets/nametag.js) — gold + check badge when it's the account's name.
+// `sy` = screen y of the sprite's top edge.
+function drawPlayerNameTag(sx, sy) {
   if (window.drawNameTag) {
     let role = null;
     try { const p = window.TanaAuth && window.TanaAuth.profile; role = p && p.role; } catch (_) {}
@@ -3624,13 +3941,6 @@ function drawZombie(z) {
   const sx = wx(z.x), sy = wy(z.y);
   const now = performance.now();
 
-  ctx.fillStyle = 'rgba(0,0,0,0.30)';
-  ctx.beginPath();
-  ctx.ellipse(sx + PW / 2, sy + PH - 6, PW / 3.2, 4, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.imageSmoothingEnabled = false;
-
   // Hit shake — random draw offset that decays to 0. The real position
   // (z.x / z.y, knockback, collision) is untouched.
   let shx = 0, shy = 0;
@@ -3641,6 +3951,20 @@ function drawZombie(z) {
     shy = Math.round((Math.random() * 2 - 1) * a);
   }
   const flashing = now < z.flashUntil;
+
+  // Thrown: knocked-down pose (night tint + hit flash kept), hp bar riding along.
+  if (z.thr) {
+    drawThrownBody(z, sx, sy, shx, shy, zombieDownImgs[z.tier], zombieImgs[z.tier], z.animFrame, flashing, ZOMBIE_TIERS[z.tier].color, z.tier);
+    drawZombieHpBar(z, sx, thrownTopY(z, sy), now);
+    return;
+  }
+
+  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  ctx.beginPath();
+  ctx.ellipse(sx + PW / 2, sy + PH - 6, PW / 3.2, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.imageSmoothingEnabled = false;
 
   const img = zombieImgs[z.tier];
   if (img.complete && img.naturalWidth > 0) {
@@ -3657,7 +3981,12 @@ function drawZombie(z) {
     ctx.fillText(z.tier, sx + shx + PW / 2, sy + shy + PH / 2);
   }
 
-  // HP bar — only once damaged; held, then faded out after the last hit.
+  drawZombieHpBar(z, sx, sy, now);
+}
+
+// HP bar — only once damaged; held, then faded out after the last hit.
+// `sy` = screen y of the sprite's top edge.
+function drawZombieHpBar(z, sx, sy, now) {
   if (z.lastHitAt) {
     const since = now - z.lastHitAt;
     const fadeT = (since - HIT_FX.hpBarHoldMs) / HIT_FX.hpBarFadeMs;
@@ -3675,6 +4004,75 @@ function drawZombie(z) {
       ctx.restore();
     }
   }
+}
+
+// ── THROW — drawing a flying / lying body (zombie, player, dead body) ──
+// Screen y of the visible top of a thrown body whose box top is `sy`: lifted
+// by the arc in the air, lower when lying flat (the flat body is PW tall).
+function thrownTopY(e, sy) {
+  return e.thr && e.thr.phase === 'down' ? sy + PH - PW : sy - throwLift(e);
+}
+
+// sx, sy: screen position of the body's normal PW×PH box (on the ground).
+// shx, shy: hit-shake offset. downImg: its 512×256 down sheet (frame 0 air,
+// 1 ground, head left — mirrored when thr.flip). Until that sheet loads:
+// baseImg's front-facing frame (column `col`), tipping over to 90° during
+// the first half of the flight; a tinted rect if even that isn't loaded.
+function drawThrownBody(e, sx, sy, shx, shy, downImg, baseImg, col, flashing, placeholderColor, label) {
+  const th = e.thr, lift = throwLift(e), air = th.phase === 'air';
+
+  // Shadow stays on the ground, a little smaller at the top of the arc.
+  const k = 1 - THROW.shadowShrink * (lift / THROW.height);
+  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  ctx.beginPath();
+  ctx.ellipse(sx + PW / 2, sy + PH - 6, (air ? PW / 3.2 : PW / 2.4) * k, 4 * k, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.imageSmoothingEnabled = false;
+  const x = sx + shx, y = sy + shy - lift;
+  const blit = (img, sx0, sy0, sw, sh, dx, dy, dw, dh) =>
+    flashing ? drawFlashTinted(img, sx0, sy0, sw, sh, dx, dy, dw, dh)
+             : drawNightTinted(img, sx0, sy0, sw, sh, dx, dy, dw, dh);
+
+  ctx.save();
+  if (_sheetReady(downImg)) {
+    ctx.translate(x + PW / 2, y);
+    if (th.flip) ctx.scale(-1, 1);
+    blit(downImg, (air ? 0 : 1) * FRAME_W, 0, FRAME_W, FRAME_H, -PW / 2, 0, PW, PH);
+  } else {
+    // Fallback: rotate the standing frame about its middle; once flat, the
+    // rotated box (PW tall) rests on the same feet line.
+    const tip = air ? Math.min(1, th.t / (THROW.flightMs * 0.5)) : 1;
+    const ang = (th.flip ? 1 : -1) * (Math.PI / 2) * tip;   // -90° = head left
+    const s = Math.abs(Math.sin(ang));
+    ctx.translate(x + PW / 2, y + PH / 2 + (PH / 2 - PW / 2) * s);
+    ctx.rotate(ang);
+    if (_sheetReady(baseImg)) {
+      blit(baseImg, (col || 0) * FRAME_W, DIR_ROW.down * FRAME_H, FRAME_W, FRAME_H, -PW / 2, -PH / 2, PW, PH);
+    } else {
+      ctx.fillStyle = flashing ? HIT_FX.flashColor : placeholderColor;
+      ctx.fillRect(-PW / 2 + 10, -PH / 2 + 6, PW - 20, PH - 24);
+      if (label) {
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.font = '8px monospace';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(label, 0, 0);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+// A dead body (see `bodies`): finishes its flight, lies there, blinks out.
+function drawBody(b) {
+  const th = b.thr;
+  if (th.phase === 'down') {
+    const left = th.downMs - th.t;
+    if (left < THROW.corpseBlinkMs && Math.floor(left / 80) % 2 === 0) return;
+  }
+  const sx = wx(b.x), sy = wy(b.y);
+  if (sx + PW * 2 < 0 || sx - PW > VIEW_W || sy + PH < 0 || sy - PH > VIEW_H) return;
+  drawThrownBody(b, sx, sy, 0, 0, zombieDownImgs[b.tier], zombieImgs[b.tier], b.animFrame, false, ZOMBIE_TIERS[b.tier].color, b.tier);
 }
 
 // ── Blood decals — ground splats, drawn under every entity ──
@@ -3729,7 +4127,7 @@ function drawDamageNumbers() {
     const popK = Math.max(0, 1 - (now - d.popAt) / HIT_FX.numPopMs);
     const scale = 1 + d.popAmt * popK;
     const x = wx(d.z.x + PW / 2);
-    const y = wy(d.z.y) + HIT_FX.numYOffset - rise;
+    const y = thrownTopY(d.z, wy(d.z.y)) + HIT_FX.numYOffset - rise;
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
@@ -3813,7 +4211,7 @@ function muzzleFlashSortY(e) {
 //  • cone  — shotgun only: one soft light wedge matching coneDeg/range.
 //  • flash — small muzzle burst at the origin (all weapons).
 function tracerHitTargetPos(e) {
-  return { x: e.target.x + PW / 2, y: e.target.y + PH * TRACER_HIT_TARGET_Y };
+  return { x: e.target.x + PW / 2, y: thrownBodyY(e.target, TRACER_HIT_TARGET_Y) };
 }
 
 function drawTracerLine(e, t) {
@@ -4208,6 +4606,10 @@ function render() {
   for (const z of zombies) {
     renderList.push({ baseY: zombieBaseY(z), fn: () => drawZombie(z) });
   }
+  // Dead bodies — sorted by their ground position like everyone else.
+  for (const b of bodies) {
+    renderList.push({ baseY: zombieBaseY(b), fn: () => drawBody(b) });
+  }
   // A hit's tracer line ends inside the zombie's body, so it's slotted just
   // BEHIND that zombie (even one that this very hit killed — its last
   // position is still on the effect's target).
@@ -4280,7 +4682,7 @@ function render() {
     ctx.fillText(`WAVE state=${waveState} spawned=${waveSpawnedCount}/${waveTotalCount} zombies=${zombies.length}  [K]=clear wave`, 6, 38);
     ctx.fillText(`WEAPON=${currentWeapon} aimDir=${player.aimDir} aimAngle=${(player.aimAngle * 180 / Math.PI).toFixed(0)}° aimFacing=${player.aimFacing} unlocked=[${[...unlockedWeapons].join(',')}]`, 6, 52);
     ctx.fillText(perfDebugLine() + `  zombies=${zombies.length} particles=${bloodParticles.length} decals=${bloodDecals.length} fx=${effects.length} ejecta=${ejecta.length}`, 6, 80);
-    ctx.fillText(`HP=${player.hp.toFixed(1)}/${PLAYER_MAX_HP} invuln=${performance.now() < player.invulnUntil} SCORE=${score}  [H]=-25hp`, 6, 66);
+    ctx.fillText(`HP=${player.hp.toFixed(1)}/${PLAYER_MAX_HP} invuln=${performance.now() < player.invulnUntil} SCORE=${score}  [H]=-25hp  [T]=throw me [Y]=throw near  throw=${player.thr ? player.thr.phase : (player.ghost ? 'ghost' : '-')} bodies=${bodies.length}`, 6, 66);
 
     // Aim cone — shows the exact hitscan wedge for the current weapon.
     const w = WEAPONS[currentWeapon];
@@ -4789,8 +5191,10 @@ function resetGame() {
   setAimAngle(Math.PI / 2);
   aim.releaseAt = -1e9; aim.active = aim.wasActive = false; aim.mode = null;
   player.moving = false;
+  player.thr = null; player.ghost = false; player._sepDir = null; player.safeMs = 0; player.thrResumeReload = false;
 
   zombies.length = 0;
+  bodies.length = 0;
   effects.length = 0;
   bloodParticles.length = 0;
   bloodDecals.length = 0;
