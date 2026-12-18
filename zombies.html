@@ -45,7 +45,15 @@
          its text is the same on-screen size as the canvas HUD readout. */
       --row-bottom:  calc(env(safe-area-inset-bottom, 0px) + 10px);
       --hud-scale:   0.55;
+      /* Control contrast — the same colours on any street: a thin dark edge outside and
+         inside every ring, a dark see-through fill behind the round buttons, outlined text. */
+      --ctrl-edge:      0 0 0 1px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(0,0,0,0.45);
+      --ctrl-fill:      rgba(5,5,10,0.38);
+      --ctrl-text-edge: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000;
+      --ctrl-idle:      0.35;   /* idle sticks' opacity (night) */
     }
+    /* Day street: idle sticks less faint, so they don't wash out on light asphalt. */
+    body.street-day { --ctrl-idle: 0.6; }
 
     /* Narrow (portrait-width) screens: shrink the left joystick's rest ring so it
        clears the BUY button, and lift both sticks so the held aim ring stays >= 24px
@@ -180,8 +188,8 @@
       border-radius: 50%;
       background: rgba(233,69,96,0.08);
       border: 2px solid rgba(233,69,96,0.35);
-      box-shadow: 0 0 18px rgba(233,69,96,0.18);
-      opacity: 0.35;                     /* faint while idle */
+      box-shadow: var(--ctrl-edge), 0 0 18px rgba(233,69,96,0.18);   /* thin dark edge: readable on light and dark streets */
+      opacity: var(--ctrl-idle);         /* faint while idle */
       pointer-events: none;
       transition: left 0.15s ease-out, top 0.15s ease-out, opacity 0.15s ease-out;
     }
@@ -195,7 +203,7 @@
       border-radius: 50%;
       background: radial-gradient(circle at 35% 35%, #e94560, #5c1a28);
       border: 2px solid rgba(233,69,96,0.9);
-      box-shadow: 0 0 14px rgba(233,69,96,0.5);
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.6), 0 0 14px rgba(233,69,96,0.5);
       top: 50%; left: 50%;
       transform: translate(-50%,-50%);
       pointer-events: none;
@@ -215,8 +223,8 @@
       border-radius: 50%;
       background: rgba(233,69,96,0.08);
       border: 2px solid rgba(233,69,96,0.35);
-      box-shadow: 0 0 18px rgba(233,69,96,0.18);
-      opacity: 0.35;                     /* faint while idle */
+      box-shadow: var(--ctrl-edge), 0 0 18px rgba(233,69,96,0.18);
+      opacity: var(--ctrl-idle);         /* faint while idle */
       pointer-events: all; touch-action: none;
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
@@ -233,10 +241,12 @@
       transform: translate(-50%, -50%);
       pointer-events: none;
       overflow: visible;
-      filter: drop-shadow(0 0 4px rgba(233,69,96,0.55));
+      filter: drop-shadow(0 0 1px rgba(0,0,0,0.95)) drop-shadow(0 0 4px rgba(233,69,96,0.55));
       transition: transform 0.1s ease-out;   /* the spring back on release */
     }
-    #fire-btn.pressed #aim-handle { transition: none; filter: drop-shadow(0 0 6px rgba(233,69,96,0.9)); }
+    #fire-btn.pressed #aim-handle { transition: none; filter: drop-shadow(0 0 1px rgba(0,0,0,0.95)) drop-shadow(0 0 6px rgba(233,69,96,0.9)); }
+    /* Grenade mode (touch): the aim stick steps aside so the whole street is the throw pad. */
+    #touch-ui.nade-mode #fire-btn { visibility: hidden; }
     #aim-handle * { fill: none; stroke: #e94560; stroke-width: 4; stroke-linecap: round; }
 
     /* Desktop mouse aim: small crosshair cursor over the game. */
@@ -267,6 +277,8 @@
       height: 30px; padding: 0 8px;
       display: flex; align-items: center; gap: calc(8px * var(--hud-scale));
       background: rgba(5,5,10,0.55);
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.45);
+      text-shadow: var(--ctrl-text-edge);
       pointer-events: all; touch-action: none;
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
@@ -298,8 +310,10 @@
       right:  calc(env(safe-area-inset-right, 0px) + var(--stick-side) + var(--fire-size) + var(--ctrl-gap));
       width: var(--buy-size); height: var(--buy-size);
       border-radius: 50%;
-      background: rgba(78,204,163,0.10);
-      border: 2px solid rgba(78,204,163,0.6);
+      background: linear-gradient(rgba(78,204,163,0.12), rgba(78,204,163,0.12)), var(--ctrl-fill);
+      border: 2px solid rgba(78,204,163,0.75);
+      box-shadow: var(--ctrl-edge);
+      text-shadow: var(--ctrl-text-edge);
       display: none; align-items: center; justify-content: center;
       pointer-events: all; touch-action: none;
       cursor: pointer;
@@ -312,8 +326,8 @@
     #buy-btn.show { display: flex; }
     #buy-btn.cant { opacity: 0.45; }
     #buy-btn.pressed {
-      background: rgba(78,204,163,0.32);
-      box-shadow: 0 0 22px rgba(78,204,163,0.55);
+      background: linear-gradient(rgba(78,204,163,0.32), rgba(78,204,163,0.32)), var(--ctrl-fill);
+      box-shadow: var(--ctrl-edge), 0 0 22px rgba(78,204,163,0.55);
     }
 
     /* GRENADE button — same size / style as BUY, in orange, stacked straight above
@@ -324,8 +338,9 @@
       right:  calc(env(safe-area-inset-right, 0px) + var(--stick-side) + var(--fire-size) + var(--ctrl-gap));
       width: var(--buy-size); height: var(--buy-size);
       border-radius: 50%;
-      background: rgba(240,138,44,0.10);
-      border: 2px solid rgba(240,138,44,0.65);
+      background: linear-gradient(rgba(240,138,44,0.12), rgba(240,138,44,0.12)), var(--ctrl-fill);
+      border: 2px solid rgba(240,138,44,0.8);
+      box-shadow: var(--ctrl-edge);
       display: flex; align-items: center; justify-content: center;
       pointer-events: all; touch-action: none;
       cursor: pointer;
@@ -339,7 +354,8 @@
     #nade-btn .nb-gun { display: none; }
     #nade-btn.mode .nb-nade { display: none; }
     #nade-btn.mode .nb-gun  { display: block; }
-    #nade-btn.mode { background: rgba(240,138,44,0.28); border-color: #f9c74f; }
+    #nade-btn.mode { background: linear-gradient(rgba(240,138,44,0.32), rgba(240,138,44,0.32)), var(--ctrl-fill); border-color: #f9c74f; }
+    #nade-btn svg { filter: drop-shadow(0 0 1px rgba(0,0,0,0.9)); }
     #nade-count {                        /* count badge, bottom-right of the circle */
       position: absolute; right: -4px; bottom: -4px;
       min-width: 20px; height: 20px; padding: 0 3px; box-sizing: border-box;
@@ -350,8 +366,8 @@
     #nade-btn.mode #nade-count { display: none; }
     #nade-btn.cant { opacity: 0.4; }
     #nade-btn.pressed {
-      background: rgba(240,138,44,0.36);
-      box-shadow: 0 0 22px rgba(240,138,44,0.55);
+      background: linear-gradient(rgba(240,138,44,0.40), rgba(240,138,44,0.40)), var(--ctrl-fill);
+      box-shadow: var(--ctrl-edge), 0 0 22px rgba(240,138,44,0.55);
     }
 
     /* ────────────────────────────────────────
@@ -1310,7 +1326,6 @@ const aim = {
   originX: 0, originY: 0, // client coords where the thumb landed — the stick's zero point
   stickPast: false,     // thumb is beyond the dead zone
   stickAngle: 0,        // stick angle (radians), valid while stickPast
-  stickMag: 0,          // thumb distance / AIM_JOY_MAX, 0..1 (grenade mode: throw distance)
   releaseAt: -1e9,      // performance.now() when the stick was released
   // mouse (desktop)
   mouseViewX: 0, mouseViewY: 0, // cursor in canvas view coords (VIEW_W × VIEW_H space)
@@ -1643,6 +1658,7 @@ function applyStreetTime(name) {
   streetTimeNow = name;
   streetTheme   = STREET_THEMES[name];
   ORB_GLOW_ALPHA = ORB_GLOW_BASE * streetTheme.orbGlow;
+  document.body.classList.toggle('street-day', name === 'day');   // on-screen controls: day contrast
 }
 function currentStreetBg() { return streetBgImgs[streetTimeNow] || bgImg; }
 
@@ -2947,17 +2963,15 @@ function exitThrowMode() {
 }
 function toggleThrowMode(k) { if (throwMode) exitThrowMode(); else enterThrowMode(k); }
 
-// Landing point the preview shows: the mouse on desktop, the right stick on
-// touch (stick distance = throw distance). None while the stick is inside its dead zone.
+// Landing point the preview shows: the mouse on desktop, the finger on the
+// street on touch (none until a finger is down).
+const nadeTouch = { id: null, vx: 0, vy: 0 };   // touch grenade aim: finger in view coords
 function updateThrowAim() {
   throwAim.valid = false;
   if (!throwMode) return;
-  const T = THROWABLES[throwMode], o = feetCenter(player);
   let tx, ty;
-  if (aim.tid !== null) {
-    if (!aim.stickPast) return;
-    const r = T.range * Math.min(1, aim.stickMag || 0);
-    tx = o.x + Math.cos(aim.stickAngle) * r; ty = o.y + Math.sin(aim.stickAngle) * r;
+  if (nadeTouch.id !== null) {               // touch: the finger on the street is the target
+    tx = nadeTouch.vx + cam.x; ty = nadeTouch.vy + cam.y;
   } else if (!touchUiMQ.matches) {
     tx = aim.mouseViewX + cam.x; ty = aim.mouseViewY + cam.y;
   } else return;
@@ -4342,9 +4356,6 @@ const aimHandle = document.getElementById('aim-handle');   // the crosshair; mov
 
 function aimStickEnd() {
   if (aim.tid === null) return;
-  // Grenade mode: letting go of the stick throws at the previewed point
-  // (nothing if it was still inside the dead zone).
-  if (throwMode && throwAim.valid && aim.stickPast) throwThrowable(throwMode, throwAim.x, throwAim.y);
   aim.tid = null;
   aim.stickPast = false;
   aim.releaseAt = performance.now();
@@ -4356,7 +4367,6 @@ function aimStickMove(t) {
   let dx = t.clientX - aim.originX, dy = t.clientY - aim.originY;
   const d = Math.hypot(dx, dy);
   aim.stickPast = d / AIM_JOY_MAX > AIM_DEADZONE;
-  aim.stickMag  = Math.min(1, d / AIM_JOY_MAX);   // grenade mode: stick distance = throw distance
   if (aim.stickPast) aim.stickAngle = Math.atan2(dy, dx);
   if (d > AIM_JOY_MAX) { dx = dx / d * AIM_JOY_MAX; dy = dy / d * AIM_JOY_MAX; }
   aimHandle.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
@@ -4367,8 +4377,8 @@ fireBtn.addEventListener('touchstart', e => {
   const t = e.changedTouches[0];
   aim.tid = t.identifier;
   aim.originX = t.clientX; aim.originY = t.clientY;
-  aim.stickPast = false; aim.stickMag = 0;
-  if (!throwMode) pressFire();  // fire immediately, in the current aim direction (grenade mode: aim the throw)
+  aim.stickPast = false;
+  if (!throwMode) pressFire();  // fire immediately, in the current aim direction (hidden in grenade mode)
   fireBtn.classList.add('pressed');
 }, { passive: false });
 fireBtn.addEventListener('touchmove', e => {
@@ -4467,8 +4477,8 @@ function updateBuyButton() {
 
 // ── Grenade button (touch): round, BUY-style, above BUY / left of the aim stick.
 //    Tap = grenade mode (the button then shows a gun: tap again for guns).
-//    Dim at 0 grenades. In grenade mode the aim stick aims the throw (release
-//    throws) and a tap on open street throws there. ──
+//    Dim at 0 grenades. In grenade mode the aim stick hides and the street is the
+//    throw pad: put a finger down, drag to aim (the arc follows), lift to throw. ──
 const nadeBtn   = document.getElementById('nade-btn');
 const nadeCount = document.getElementById('nade-count');
 nadeBtn.addEventListener('touchstart', e => {
@@ -4486,19 +4496,48 @@ function updateNadeButton() {
   _wrSet('nadeN', n, v => { nadeCount.textContent = v; });
   nadeBtn.classList.toggle('mode', throwMode === 'grenade');
   nadeBtn.classList.toggle('cant', !throwMode && n === 0);
+  _wrSet('nadeMode', !!throwMode, v => { touchUi.classList.toggle('nade-mode', v); if (!v) nadeTouch.id = null; });
 }
+const touchUi = document.getElementById('touch-ui');
 
-// Grenade mode, touch: a tap that lands on open street (not on a control —
-// those are separate elements and never reach the canvas) throws there.
+// Grenade mode, touch: the street is the throw pad. A finger that lands on it
+// (not on a control — those are separate elements and never reach the canvas;
+// the left share still belongs to the movement stick) aims at the point under it.
+// Dragging moves the target (anywhere on screen, the left side too), lifting
+// throws there. Lifting on the grenade / gun button cancels.
+function nadeTouchPoint(t) {
+  const r = canvas.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  nadeTouch.vx = (t.clientX - r.left) / r.width * VIEW_W;
+  nadeTouch.vy = (t.clientY - r.top) / r.height * VIEW_H;
+  return true;
+}
 canvas.addEventListener('touchstart', e => {
   if (!throwMode) return;
   e.preventDefault();
-  const r = canvas.getBoundingClientRect();
-  if (!r.width || !r.height) return;
+  if (nadeTouch.id !== null) return;          // one aiming finger
   const t = e.changedTouches[0];
-  const vx = (t.clientX - r.left) / r.width * VIEW_W, vy = (t.clientY - r.top) / r.height * VIEW_H;
-  throwThrowable(throwMode, vx + cam.x, vy + cam.y);
+  if (nadeTouchPoint(t)) nadeTouch.id = t.identifier;
 }, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  if (nadeTouch.id === null) return;
+  e.preventDefault();
+  for (const t of e.changedTouches) if (t.identifier === nadeTouch.id) nadeTouchPoint(t);
+}, { passive: false });
+function nadeTouchEnd(e, cancelled) {
+  if (nadeTouch.id === null) return;
+  for (const t of e.changedTouches) {
+    if (t.identifier !== nadeTouch.id) continue;
+    e.preventDefault();
+    nadeTouch.id = null;
+    const b = nadeBtn.getBoundingClientRect();
+    const onBtn = t.clientX >= b.left && t.clientX <= b.right && t.clientY >= b.top && t.clientY <= b.bottom;
+    if (!cancelled && !onBtn && throwMode && nadeTouchPoint(t))
+      throwThrowable(throwMode, nadeTouch.vx + cam.x, nadeTouch.vy + cam.y);
+  }
+}
+canvas.addEventListener('touchend',    e => nadeTouchEnd(e, false), { passive: false });
+canvas.addEventListener('touchcancel', e => nadeTouchEnd(e, true),  { passive: false });
 
 // ─────────────────────────────────────────────────────────
 //  SOUND — master mute (shared 'tana-muted' state with room 1) + music hook
@@ -5138,16 +5177,21 @@ function drawBloodDecals() {
 // ─────────────────────────────────────────────────────────
 // The throwable's 24×24 sprite centred on (cx, cy), or a drawn pixel grenade
 // while the file is missing.
-function drawThrowableIcon(k, cx, cy, size, rot) {
+function drawThrowableIcon(k, cx, cy, size, rot, outline) {
   const img = throwableImgs[k];
   ctx.save();
   ctx.translate(Math.round(cx), Math.round(cy));
   if (rot) ctx.rotate(rot);
   if (_sheetReady(img)) {
+    if (outline) ctx.filter = 'drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000)';
     ctx.drawImage(img, -size / 2, -size / 2, size, size);
   } else {
     const u = size / 16;                                   // 16-unit pixel drawing
     const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x * u - size / 2), Math.round(y * u - size / 2), Math.ceil(w * u), Math.ceil(h * u)); };
+    if (outline) {                                         // dark silhouette 1 unit bigger all round
+      px(4, 0, 7, 4, '#111'); px(9, 1, 5, 3, '#111'); px(11, 2, 3, 5, '#111');
+      px(3, 3, 10, 13, '#111');
+    }
     px(5, 1, 5, 2, '#9aa0a6'); px(10, 2, 3, 1, '#9aa0a6'); px(12, 3, 1, 3, '#9aa0a6'); // fuse head + lever
     px(4, 5, 8, 9, '#5d7a3a'); px(5, 4, 6, 1, '#5d7a3a'); px(5, 14, 6, 1, '#5d7a3a');  // body
     px(4, 7, 8, 1, '#3f5527'); px(4, 10, 8, 1, '#3f5527');                             // grooves
@@ -5199,29 +5243,57 @@ function drawThrowPreviewGround() {
   ctx.translate(cx, cy);
   ctx.scale(1, 0.5);                       // ground perspective, like the vending glow
   ctx.beginPath(); ctx.arc(0, 0, T.radius, 0, Math.PI * 2);
-  ctx.fillStyle = ready ? 'rgba(240,138,44,0.14)' : 'rgba(150,150,160,0.10)';
+  ctx.fillStyle = ready ? 'rgba(240,138,44,0.18)' : 'rgba(150,150,160,0.12)';
   ctx.fill();
-  ctx.setLineDash([10, 8]); ctx.lineWidth = 3;
-  ctx.strokeStyle = ready ? 'rgba(249,170,80,0.85)' : 'rgba(170,170,180,0.6)';
+  ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,0.35)';   // dark rim under the dashes: shows on light asphalt
+  ctx.stroke();
+  ctx.setLineDash([10, 8]); ctx.lineDashOffset = -(performance.now() / 40) % 18; ctx.lineWidth = 3;
+  ctx.strokeStyle = ready ? 'rgba(255,178,80,0.95)' : 'rgba(170,170,180,0.7)';
   ctx.stroke();
   ctx.restore();
+  // the exact landing point: a small outlined cross
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(cx - 7, cy - 2, 14, 4); ctx.fillRect(cx - 2, cy - 7, 4, 14);
   ctx.fillStyle = ready ? '#f9c74f' : '#9a9aa6';
-  ctx.fillRect(cx - 2, cy - 2, 4, 4);       // the exact landing point
+  ctx.fillRect(cx - 6, cy - 1, 12, 2); ctx.fillRect(cx - 1, cy - 6, 2, 12);
 }
 // Dotted arc from the player's hand to the landing point — on top of everything.
 function drawThrowPreviewArc() {
   if (!throwMode || !throwAim.valid || gameOver) return;
   const k = throwMode, o = feetCenter(player);
   const arcH = throwArcHeight(k, throwAim.dist || 0), ready = canThrowNow(k);
+  // Dots spaced along the path (~26 px apart) that drift toward the target, so the
+  // arc reads as "this way". Each dot is outlined dark: visible on day and night.
+  const N = Math.max(8, Math.round(((throwAim.dist || 0) + arcH) / 26));
+  const phase = (performance.now() / 450) % 1;
   ctx.save();
-  ctx.fillStyle = ready ? 'rgba(249,199,79,0.9)' : 'rgba(170,170,180,0.6)';
-  const N = 18;
-  for (let i = 1; i < N; i++) {
-    const p = i / N;
+  for (let i = 0; i < N; i++) {
+    const p = (i + phase) / N;
+    if (p < 0.04 || p > 0.97) continue;
     const gx = o.x + (throwAim.x - o.x) * p, gy = o.y + (throwAim.y - o.y) * p;
     const h = throwHeightAt(k, arcH, p);
-    ctx.fillRect(wx(gx) - 2, wy(gy - h) - 2, 4, 4);
+    const x = Math.round(wx(gx)), y = Math.round(wy(gy - h));
+    const s = p > 0.8 ? 5 : 7;                      // smaller as it comes down
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(x - s / 2 - 1, y - s / 2 - 1, s + 2, s + 2);
+    ctx.fillStyle = ready ? '#ffd27a' : '#a8a8b2';
+    ctx.fillRect(x - s / 2, y - s / 2, s, s);
   }
+  ctx.restore();
+}
+
+// Touch, grenade mode, no finger on the street yet: a small pulsing hint over the player.
+function drawThrowTouchHint() {
+  if (!throwMode || gameOver || !touchUiMQ.matches || nadeTouch.id !== null || player.thr) return;
+  const o = feetCenter(player);
+  const x = Math.round(wx(o.x)), y = Math.round(wy(player.y) - 18);
+  ctx.save();
+  ctx.globalAlpha = 0.65 + 0.35 * Math.sin(performance.now() / 220);
+  ctx.font = '8px "Press Start 2P"'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const txt = 'TOUCH STREET TO AIM', w = ctx.measureText(txt).width + 12;
+  ctx.fillStyle = 'rgba(5,5,10,0.65)'; ctx.fillRect(x - w / 2, y - 8, w, 16);
+  ctx.strokeStyle = THROWABLES[throwMode].color; ctx.lineWidth = 1; ctx.strokeRect(x - w / 2 + 0.5, y - 7.5, w - 1, 15);
+  ctx.fillStyle = '#f9c74f'; ctx.fillText(txt, x, y + 1);
   ctx.restore();
 }
 
@@ -5234,10 +5306,21 @@ function drawProjectiles() {
     const sx = wx(gx), sy = wy(gy);
     if (sx < -60 || sx > VIEW_W + 60 || sy < -260 || sy > VIEW_H + 60) continue;
     const sh = Math.max(0.45, 1 - h / 220);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillStyle = shadowFill(0.35);
     ctx.beginPath(); ctx.ellipse(sx, sy, 9 * sh, 4 * sh, 0, 0, Math.PI * 2); ctx.fill();
     const T = THROWABLES[p.kind];
-    drawThrowableIcon(p.kind, sx, sy - h, T.size, p.spin * (p.t / 1000) * Math.PI * 4);
+    // short trail: where it was a moment ago
+    for (let j = 3; j >= 1; j--) {
+      const fj = Math.max(0, f - j * 0.035);
+      const tx = wx(p.sx + (p.tx - p.sx) * fj), ty = wy(p.sy + (p.ty - p.sy) * fj) - throwHeightAt(p.kind, p.arcH, fj);
+      const s = 6 - j;
+      ctx.fillStyle = `rgba(0,0,0,${0.32 - j * 0.07})`;
+      ctx.fillRect(Math.round(tx - s / 2 - 1), Math.round(ty - s / 2 - 1), s + 2, s + 2);
+      ctx.fillStyle = `rgba(255,214,140,${0.75 - j * 0.18})`;
+      ctx.fillRect(Math.round(tx - s / 2), Math.round(ty - s / 2), s, s);
+    }
+    const size = T.size * (1 + Math.min(0.35, h / 400));   // a little bigger near the top of the arc
+    drawThrowableIcon(p.kind, sx, sy - h, size, p.spin * (p.t / 1000) * Math.PI * 4, true);
   }
 }
 
@@ -6116,6 +6199,7 @@ function render() {
   drawEffects();
   drawEjecta(false); // mags / shells still in the air
   drawThrowPreviewArc();  // grenade mode: dotted arc hand → landing point
+  drawThrowTouchHint();   // grenade mode on touch, no finger down yet: how to throw
   drawVendingLabel();
   drawVendRing();
   drawReloadRing();
