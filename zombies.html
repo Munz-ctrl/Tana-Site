@@ -607,6 +607,7 @@
       <span id="go-gross-row">SCORE: <b id="go-gross">0</b><br></span>
       <span id="go-spent-row" style="display:none">SPENT: <b id="go-spent" style="color:#e94560">0</b><br></span>
       <span id="go-bonus-row" style="display:none">NO-HEAL BONUS: <b id="go-bonus" style="color:#4ecca3">0</b><br></span>
+      <span id="go-orb-row" style="display:none">BONUS PICKED UP: <b id="go-orb" style="color:#5dff8a">0</b><br></span>
       FINAL: <b id="go-score">0</b><br>
       WAVE REACHED: <b id="go-wave">1</b>
     </div>
@@ -701,6 +702,36 @@ const WORLD_MARGIN = 20;
 //    silhouette so day-lit art reads as night-lit without new art. ──
 const NIGHT_TINT_COLOR    = '#141c3a';
 const NIGHT_TINT_STRENGTH = 0.5;   // 0..1
+
+// ╔═══════════════════════════════════════════════════════════════════╗
+// ║  ★★★  TWEAK ZONE — STREET TIME (day / night)  ★★★                 ║
+// ╚═══════════════════════════════════════════════════════════════════╝
+// setStreetTime(name) swaps background, character tint and prop art while the
+// game runs (later it will change between waves). Same map, colliders, lanes
+// and spawn points either way. If the day background is missing the street
+// stays fully on night: never day characters on the night street.
+const STREET_TIME = 'day';
+const STREET_THEMES = {
+  night: {
+    bg: 'assets/plt2.png',          // also the image the world is sized from (bgImg)
+    tint: true,                     // NIGHT_TINT on characters, machines, the van, bodies
+    propSuffix: null,               // current prop art
+    shadow: 1,                      // character shadow alpha ×
+    vendGlow: 1, orbGlow: 1,        // ground glow alpha ×
+    fxEdge: false,                  // tracers / shotgun cone get a dark edge
+    aimAlpha: 0.4,
+  },
+  day: {
+    bg: 'assets/plt2_day.png',
+    tint: false,
+    propSuffix: '_day',             // firehydrant_day.png… missing → night art brightened in code
+    propBrighten: 1.45,
+    shadow: 1.5,
+    vendGlow: 0.45, orbGlow: 0.5,
+    fxEdge: true,
+    aimAlpha: 0.6,
+  },
+};
 
 // ╔═══════════════════════════════════════════════════════════════════╗
 // ║  ★★★  TWEAK ZONE — WAVES (zombie types, mix, scaling, packs)  ★★★  ║
@@ -948,18 +979,41 @@ const THROWABLES = {
 const THROW_RATE_MS = 600; // one throwable per this long
 
 // ── DROPS — things dead zombies leave on the ground, picked up by walking near.
-//    `roll(z)` decides at the kill; the drop appears where the body comes to rest. ──
-const DROP_BLINK_MS     = 3000;  // a drop blinks for its last this-many ms
-const DROP_PICKUP_RADIUS = 46;   // px from the player's feet
+//    `roll(z)` decides at the kill (a body can carry several, placed ~24 px apart);
+//    they appear where the body comes to rest. Each entry sets its own pickup
+//    radius, blink time, sound and "+N" float. ──
+const DROP_SPACING = 24;         // px between drops from the same body
 const DROPS = {
   grenade: {
-    life: 12000, max: 3,         // ms on the ground; most on the ground at once
+    life: 12000, max: 3,         // ms on the ground; most on the ground at once (full → no new one)
+    blinkMs: 3000,               // blinks for its last this-many ms
+    pickupRadius: 46,            // px from the player's feet
+    sound: 'pickup',
     minWave: 10,
     chance: { A: 0.08, B: 0.20, C: 0.08 },
     roll(z) { return waveNumber >= this.minWave && throwableCount('grenade') < THROWABLES.grenade.maxCarry
                      && Math.random() < (this.chance[z.tier] || 0); },
     canPickUp() { return throwableCount('grenade') < THROWABLES.grenade.maxCarry; },
     onPickUp()  { addThrowable('grenade', 1); },
+    floatText() { return { text: '+1 ' + THROWABLES.grenade.label, color: THROWABLES.grenade.color }; },
+  },
+  // Point orb: every kill leaves one. Bonus score (counts for score + leaderboard,
+  // NOT for waveScoreEarned, so the potion price ignores it).
+  orb: {
+    life: 8000, blinkMs: 2500,
+    max: 40,                     // 25 on touch devices (set below)
+    evictOldest: true,           // full → the oldest orb goes, uncollected (grenades just refuse)
+    pickupRadius: 26,
+    magnetPx: 80,                // within this it flies to the player
+    magnetSpeed: 9,              // px per frame at the edge of the magnet, faster as it closes in
+    value: { A: 5, C: 10, B: 20 },
+    waveClearMs: 4000,           // when a wave clears, what's left gets this long at most
+    sound: null,                 // score_tick with rising pitch, handled in updateDrops
+    color: '#5dff8a',
+    roll() { return true; },
+    canPickUp() { return true; },
+    onPickUp(d) { addBonusScore(d.value); },
+    floatText(d) { return { text: '+' + d.value, color: this.color }; },
   },
 };
 
@@ -1390,7 +1444,7 @@ function loadImg(src) {
   return img;
 }
 
-const bgImg = loadImg('assets/plt2atl.png');
+const bgImg = loadImg(STREET_THEMES.night.bg);   // the world is sized from this one (bgImg.onload) — never re-loaded
 const hydrantImg = loadImg('assets/firehydrant.png');
 const vendingImg = loadImg('assets/vendingmachine_game.png');
 // Grenade machine art — its own file once it exists; until then the health machine's art.
@@ -1562,6 +1616,69 @@ const trafficLightImgs = {
   downright:  loadImg('assets/trfficlightdownright.png'),
 };
 
+// ── STREET TIME (constants: the STREET TIME block). bgImg (night) sizes the
+//    world once; the day background is a separate image that is only drawn, so
+//    swapping never re-runs the world setup or restarts the game. ──
+let streetTimeNow = 'night', streetTimeWanted = STREET_TIME;
+let streetTheme   = STREET_THEMES.night;
+const streetBgImgs = { night: bgImg };
+function streetBgImg(name) {
+  if (!streetBgImgs[name]) {
+    const img = loadImg(STREET_THEMES[name].bg);
+    img.addEventListener('load', () => { if (streetTimeWanted === name) applyStreetTime(name); });
+    streetBgImgs[name] = img;
+  }
+  return streetBgImgs[name];
+}
+// Switch now if that street's background is ready; otherwise stay on night and
+// switch the moment it loads (a missing file never switches). Returns true if applied.
+function setStreetTime(name) {
+  if (!STREET_THEMES[name]) return false;
+  streetTimeWanted = name;
+  if (_sheetReady(streetBgImg(name))) { applyStreetTime(name); return true; }
+  applyStreetTime('night');
+  return false;
+}
+function applyStreetTime(name) {
+  streetTimeNow = name;
+  streetTheme   = STREET_THEMES[name];
+  ORB_GLOW_ALPHA = ORB_GLOW_BASE * streetTheme.orbGlow;
+}
+function currentStreetBg() { return streetBgImgs[streetTimeNow] || bgImg; }
+
+// Prop art for the current street. Day: <name>_day.<ext>, loaded the first time
+// day is used; until it loads (or if it's missing) the night art brightened once
+// in code, so nothing looks pitch black in daylight.
+const _dayProps = new Map();   // night image → { day: Image, bright: canvas | null }
+function propImg(img) {
+  if (!streetTheme.propSuffix || !img) return img;
+  let e = _dayProps.get(img);
+  if (!e) {
+    e = { day: loadImg(img.src.replace(/(\.[a-z0-9]+)(\?.*)?$/i, streetTheme.propSuffix + '$1')), bright: null };
+    _dayProps.set(img, e);
+  }
+  if (_sheetReady(e.day)) return e.day;
+  if (!e.bright && _sheetReady(img)) e.bright = brightenedCopy(img, streetTheme.propBrighten);
+  return e.bright || img;
+}
+function brightenedCopy(img, k) {
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const t = c.getContext('2d');
+  t.imageSmoothingEnabled = false;
+  const f = `brightness(${k})`;
+  if ('filter' in t) t.filter = f;
+  t.drawImage(img, 0, 0);
+  if (t.filter !== f) {                       // no canvas filters (older Safari): lift it with a light wash
+    t.globalCompositeOperation = 'source-atop';
+    t.fillStyle = `rgba(255,246,232,${Math.min(0.45, (k - 1) * 0.6).toFixed(2)})`;
+    t.fillRect(0, 0, c.width, c.height);
+  }
+  return c;
+}
+// Shadow colour for the current street (stronger on light asphalt).
+function shadowFill(a) { return `rgba(0,0,0,${Math.min(0.7, a * streetTheme.shadow).toFixed(3)})`; }
+
 function makeTrafficLight(id, img, x, y, w, h, baseY, collision) {
   return {
     id, x, y, w, h,
@@ -1616,6 +1733,15 @@ let gameOver = false;
 function addScore(points) {
   score += points;
   waveScoreEarned += points;
+  checkScoreUnlock(score);
+}
+
+// Picked-up bonus (point orbs): counts for the score and the leaderboard but not
+// for waveScoreEarned, so it never raises the potion price.
+let runBonusPicked = 0;
+function addBonusScore(points) {
+  score += points;
+  runBonusPicked += points;
   checkScoreUnlock(score);
 }
 
@@ -2097,6 +2223,7 @@ if (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)'
   HIT_FX.particleMax = 300;
   HIT_FX.decalMax    = 40;
   THROW.corpseMax    = 15;
+  DROPS.orb.max      = 25;
 }
 
 function _rr(range) { return range[0] + Math.random() * (range[1] - range[0]); }
@@ -2356,12 +2483,12 @@ function drawSecretHydrant(obj, sx, sy) {
     shy = Math.round((Math.random() * 2 - 1) * a);
   }
   if (secretBroken && brokenHydrantImg.complete && brokenHydrantImg.naturalWidth > 0) {
-    ctx.drawImage(brokenHydrantImg, sx, sy, obj.w, obj.h);
+    ctx.drawImage(propImg(brokenHydrantImg), sx, sy, obj.w, obj.h);
     return;
   }
   const iw = obj.img.naturalWidth, ih = obj.img.naturalHeight;
   if (now < secretFlashUntil) drawFlashTinted(obj.img, 0, 0, iw, ih, sx + shx, sy + shy, obj.w, obj.h, 'rgba(255,255,255,0.85)');
-  else ctx.drawImage(obj.img, sx + shx, sy + shy, obj.w, obj.h);
+  else ctx.drawImage(propImg(obj.img), sx + shx, sy + shy, obj.w, obj.h);
 
   // Tiny hp bar — fades in on a hit, out SECRET_BAR_HOLD_MS (+fade) after the last one.
   if (!secretBroken && secretLastHit) {
@@ -2686,10 +2813,10 @@ function spawnBody(z, shotAngle) {
   th.downMs = THROW.corpseMs;
   while (bodies.length >= THROW.corpseMax) {               // oldest removed first
     const old = bodies.shift();
-    if (old.drop) placeDrop(old.drop, old);                // its drop still appears where it lies
+    if (old.drops) placeDrops(old.drops, old);             // its drops still appear where it lies
   }
-  const b = { tier: z.tier, x: z.x, y: z.y, facing: z.facing, animFrame: z.animFrame, thr: th, drop: rollDrop(z) };
-  if (b.drop && th.phase === 'down') { placeDrop(b.drop, b); b.drop = null; } // already at rest
+  const b = { tier: z.tier, x: z.x, y: z.y, facing: z.facing, animFrame: z.animFrame, thr: th, drops: rollDrops(z) };
+  if (b.drops && th.phase === 'down') { placeDrops(b.drops, b); b.drops = null; } // already at rest
   bodies.push(b);
 }
 
@@ -2697,7 +2824,7 @@ function updateBodies(dt) {
   const dtMs = dt * 16.667;
   for (let i = bodies.length - 1; i >= 0; i--) {
     const b = bodies[i], r = stepThrow(b, dtMs);
-    if (r === 'landed' && b.drop) { placeDrop(b.drop, b); b.drop = null; }   // drop where the body comes to rest
+    if (r === 'landed' && b.drops) { placeDrops(b.drops, b); b.drops = null; } // drops where the body comes to rest
     if (r === 'up') bodies.splice(i, 1); // its "getting up" is vanishing
   }
 }
@@ -2847,7 +2974,7 @@ function updateThrowables(dt) {
     p.t += dtMs;
     if (p.t >= p.flightMs) { swapRemove(projectiles, i); explodeThrowable(p.kind, p.tx, p.ty); }
   }
-  updateDrops();
+  updateDrops(dt);
   updateThrowAim();
   if (!fireHeld && aim.tid === null) fireBlock = false;
 }
@@ -2921,34 +3048,70 @@ function spawnBlastFx(k, x, y) {
 
 // ── DROPS (tables: the DROPS block). Rolled at the kill, placed where the
 //    body comes to rest (on landing, or at once for a body that just drops). ──
-const drops = [];                       // { kind, x, y, born, life } — born / life in gameMs
+const drops = [];                       // { kind, x, y, born, life, value? } — born / life in gameMs
+let orbStreak = 0, orbStreakAt = -1e9;   // quick orb pickups in a row raise the tick's pitch
 
-function rollDrop(z) {
-  for (const k in DROPS) if (DROPS[k].roll(z)) return k;
-  return null;
+// Every kind whose roll says yes (null when none).
+function rollDrops(z) {
+  const out = [];
+  for (const k in DROPS) if (DROPS[k].roll(z)) out.push(k);
+  return out.length ? out : null;
 }
-function placeDrop(k, e) {
+// Lay a body's drops side by side, DROP_SPACING apart, centred on its feet.
+function placeDrops(kinds, e) {
+  const c = feetCenter(e), n = kinds.length;
+  kinds.forEach((k, i) => {
+    let x = c.x + (i - (n - 1) / 2) * DROP_SPACING, y = c.y;
+    if (throwPointBlocked(x, y)) { x = c.x; y = c.y; }      // squeezed against a wall: stack on the feet
+    placeDrop(k, x, y, e.tier);
+  });
+}
+function placeDrop(k, x, y, tier) {
   const def = DROPS[k];
-  let n = 0;
-  for (const d of drops) if (d.kind === k) n++;
-  if (n >= def.max) return;
-  const c = feetCenter(e);
-  if (throwPointBlocked(c.x, c.y)) return;     // never inside a building
-  drops.push({ kind: k, x: c.x, y: c.y, born: gameMs, life: def.life });
+  if (throwPointBlocked(x, y)) return;         // never inside a building
+  let n = 0, oldest = -1;
+  for (let i = 0; i < drops.length; i++) if (drops[i].kind === k) { n++; if (oldest < 0) oldest = i; }
+  if (n >= def.max) {
+    if (!def.evictOldest) return;              // grenades: full is full
+    drops.splice(oldest, 1);                   // orbs: the oldest goes, uncollected
+  }
+  const d = { kind: k, x, y, born: gameMs, life: def.life };
+  if (def.value) d.value = def.value[tier] || 0;
+  drops.push(d);
 }
-function updateDrops() {
+function updateDrops(dt) {
   const pc = feetCenter(player);
+  const canCollect = !gameOver && !player.thr;  // not while flying or lying down
+  let orbSounded = false;                        // one tick per frame at most
   for (let i = drops.length - 1; i >= 0; i--) {
     const d = drops[i], def = DROPS[d.kind];
     if (gameMs - d.born >= d.life) { drops.splice(i, 1); continue; }
-    if (gameOver || player.thr) continue;
-    if (Math.hypot(pc.x - d.x, pc.y - d.y) > DROP_PICKUP_RADIUS || !def.canPickUp()) continue;
-    def.onPickUp();
+    if (!canCollect) continue;
+    let dist = Math.hypot(pc.x - d.x, pc.y - d.y);
+    if (def.magnetPx && dist < def.magnetPx && dist > 0) {
+      const step = Math.min(dist, def.magnetSpeed * (1 + 2 * (1 - dist / def.magnetPx)) * dt);
+      d.x += (pc.x - d.x) / dist * step; d.y += (pc.y - d.y) / dist * step;
+      dist -= step;
+    }
+    if (dist > def.pickupRadius || !def.canPickUp(d)) continue;
+    def.onPickUp(d);
     drops.splice(i, 1);
-    TanaAudio.play('pickup');
-    const T = THROWABLES[d.kind];
-    floatTexts.push({ kind: 'player', text: '+1 ' + (T ? T.label : d.kind.toUpperCase()), color: T ? T.color : '#f9c74f', born: performance.now() });
+    if (d.kind === 'orb') {
+      orbStreak = gameMs - orbStreakAt < 1000 ? orbStreak + 1 : 0;   // resets after 1 s
+      orbStreakAt = gameMs;
+      if (!orbSounded) { TanaAudio.play('score_tick', { rate: 1 + 0.05 * Math.min(orbStreak, 12) }); orbSounded = true; }
+    } else if (def.sound) TanaAudio.play(def.sound);
+    const ft = def.floatText(d);
+    if (ft) {
+      const small = d.kind === 'orb';            // orbs: a small, short "+5"
+      if (small) { let n = 0; for (let j = floatTexts.length - 1; j >= 0; j--) if (floatTexts[j].small && ++n >= 6) floatTexts.splice(j, 1); }
+      floatTexts.push({ kind: 'player', text: ft.text, color: ft.color, born: performance.now(), small, ms: small ? 650 : 0 });
+    }
   }
+}
+// Wave cleared: whatever orbs are left get DROPS.orb.waveClearMs more at most.
+function capOrbsOnWaveClear() {
+  for (const d of drops) if (d.kind === 'orb') d.life = Math.min(d.life, gameMs - d.born + DROPS.orb.waveClearMs);
 }
 
 // DEV (key 1): fill up on grenades.
@@ -3963,6 +4126,7 @@ function updateWave() {
       waveState = 'CLEAR';
       waveStateSince = now;
       addScore(SCORE_WAVE_CLEAR_BONUS);
+      capOrbsOnWaveClear();
       // Vending price for the next wave is based on what this wave earned.
       scoreEarnedLastWave = waveScoreEarned;
       waveScoreEarned = 0;
@@ -4111,6 +4275,7 @@ window.addEventListener('keydown', e => {
   // DEBUG — a van now (press again while it drives to test the queue).
   if (DEV_MODE && e.key === '2' && !typing && !gameOver && !e.repeat) devStartVan();
   if (DEV_MODE && e.key === '3' && !typing && !gameOver && !e.repeat) devNextWave();
+  if (DEV_MODE && e.key === '4' && !typing && !e.repeat) setStreetTime(streetTimeWanted === 'day' ? 'night' : 'day');
   // Grenade mode: G toggles it; Q (or G) goes back to guns while it's on.
   if ((e.key === 'g' || e.key === 'G') && !e.repeat && !typing && !gameOver) toggleThrowMode('grenade');
   // Manual weapon switch — cycles to the next unlocked weapon.
@@ -4568,7 +4733,7 @@ function nightSheet(img) {
 
 // Night tint — a single drawImage from the pre-tinted sheet (same result as tinting the frame each draw).
 function drawNightTinted(srcImg, sx0, sy0, sw, sh, dx, dy, dw, dh) {
-  const sheet = nightSheet(srcImg);
+  const sheet = streetTheme.tint ? nightSheet(srcImg) : null;   // daylight: the art as it is (cache kept for night)
   ctx.drawImage(sheet || srcImg, sx0, sy0, sw, sh, dx, dy, dw, dh);
 }
 
@@ -4614,7 +4779,7 @@ function drawOneVendGlow(m) {
   ctx.translate(cx, cy);
   ctx.scale(1, VEND_GLOW_RY / VEND_GLOW_RX); // squash the radial gradient into an ellipse
   const g = ctx.createRadialGradient(0, 0, 0, 0, 0, VEND_GLOW_RX);
-  g.addColorStop(0, `rgba(${rgb},${(VEND_GLOW_ALPHA * pulse).toFixed(3)})`);
+  g.addColorStop(0, `rgba(${rgb},${(VEND_GLOW_ALPHA * streetTheme.vendGlow * pulse).toFixed(3)})`);
   g.addColorStop(1, `rgba(${rgb},0)`);
   ctx.fillStyle = g;
   ctx.beginPath();
@@ -4667,7 +4832,7 @@ function drawVendRing() {
 function drawPlayerFloats() {
   const now = performance.now();
   for (let i = floatTexts.length - 1; i >= 0; i--) {
-    if (now - floatTexts[i].born >= VEND_FLOAT_MS) floatTexts.splice(i, 1);
+    if (now - floatTexts[i].born >= (floatTexts[i].ms || VEND_FLOAT_MS)) floatTexts.splice(i, 1);
   }
   ctx.save();
   ctx.font = '10px "Press Start 2P"';
@@ -4675,12 +4840,14 @@ function drawPlayerFloats() {
   ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.lineJoin = 'round';
   for (const f of floatTexts) {
     if (f.kind !== 'player') continue;
-    const k = (now - f.born) / VEND_FLOAT_MS;
+    const k = (now - f.born) / (f.ms || VEND_FLOAT_MS);
     ctx.globalAlpha = k < 0.5 ? 1 : 1 - (k - 0.5) / 0.5;
-    const x = wx(player.x + PW / 2), y = wy(player.y) - 34 - 26 * k;
+    const x = wx(player.x + PW / 2) + (f.small ? 26 : 0), y = wy(player.y) - (f.small ? 18 : 34) - 26 * k;
+    if (f.small) ctx.font = '8px "Press Start 2P"';
     ctx.strokeText(f.text, x, y);
     ctx.fillStyle = f.color;
     ctx.fillText(f.text, x, y);
+    if (f.small) ctx.font = '10px "Press Start 2P"';
   }
   ctx.restore();
 }
@@ -4691,11 +4858,12 @@ function drawPlayerFloats() {
 function drawBackground() {
   ctx.imageSmoothingEnabled = false;
 
-  if (bgImg.complete && bgImg.naturalWidth > 0) {
-    const scaleX = bgImg.naturalWidth  / WORLD_W;
-    const scaleY = bgImg.naturalHeight / WORLD_H;
+  const bg = currentStreetBg();
+  if (bg.complete && bg.naturalWidth > 0) {
+    const scaleX = bg.naturalWidth  / WORLD_W;
+    const scaleY = bg.naturalHeight / WORLD_H;
     ctx.drawImage(
-      bgImg,
+      bg,
       Math.round(cam.x * scaleX),
       Math.round(cam.y * scaleY),
       Math.round(VIEW_W * scaleX),
@@ -4755,7 +4923,7 @@ function drawPlayer() {
   const invuln = performance.now() < player.invulnUntil || player.safeMs > 0;
   if (invuln && Math.floor(performance.now() / 80) % 2 === 0) return;
 
-  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  ctx.fillStyle = shadowFill(0.30);
   ctx.beginPath();
   ctx.ellipse(sx + PW / 2, sy + PH - 6, PW / 3.2, 4, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -4832,7 +5000,7 @@ function drawZombie(z) {
     return;
   }
 
-  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  ctx.fillStyle = shadowFill(0.30);
   ctx.beginPath();
   ctx.ellipse(sx + PW / 2, sy + PH - 6, PW / 3.2, 4, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -4896,7 +5064,7 @@ function drawThrownBody(e, sx, sy, shx, shy, downImg, baseImg, col, flashing, pl
 
   // Shadow stays on the ground, a little smaller at the top of the arc.
   const k = 1 - THROW.shadowShrink * (lift / THROW.height);
-  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  ctx.fillStyle = shadowFill(0.30);
   ctx.beginPath();
   ctx.ellipse(sx + PW / 2, sy + PH - 6, (air ? PW / 3.2 : PW / 2.4) * k, 4 * k, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -5148,12 +5316,58 @@ function drawScorchDecals() {
   ctx.restore();
 }
 
-// A drop on the ground: bobbing icon over a shadow; blinks its last DROP_BLINK_MS.
+// Point orb art: assets/orb.png (16x16) when it loads, else a pixel orb drawn once.
+// The glow is one pre-rendered sprite too, so 40 orbs cost 80 drawImage calls, no gradients.
+const orbImg = loadImg('assets/orb.png');
+let _orbArt = null, _orbGlow = null;
+function orbArt() {
+  if (_sheetReady(orbImg)) return orbImg;
+  if (!_orbArt) {
+    const c = document.createElement('canvas'); c.width = c.height = 16;
+    const g = c.getContext('2d');
+    const px = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    px(5, 1, 6, 14, '#1f8f45'); px(3, 3, 10, 10, '#1f8f45'); px(1, 5, 14, 6, '#1f8f45');   // dark rim
+    px(5, 2, 6, 12, '#3fd36f'); px(3, 4, 10, 8, '#3fd36f'); px(2, 6, 12, 4, '#3fd36f');    // body
+    px(5, 4, 5, 6, '#7dffa2'); px(4, 5, 7, 4, '#7dffa2');                                   // inner light
+    px(5, 4, 2, 2, '#eafff0');                                                              // highlight
+    _orbArt = c;
+  }
+  return _orbArt;
+}
+function orbGlowSprite() {
+  if (!_orbGlow) {
+    const c = document.createElement('canvas'); c.width = c.height = 48;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(24, 24, 2, 24, 24, 24);
+    gr.addColorStop(0, 'rgba(93,255,138,0.85)'); gr.addColorStop(0.4, 'rgba(93,255,138,0.3)'); gr.addColorStop(1, 'rgba(93,255,138,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 48, 48);
+    _orbGlow = c;
+  }
+  return _orbGlow;
+}
+const ORB_GLOW_BASE = 0.55;
+let ORB_GLOW_ALPHA = ORB_GLOW_BASE;   // × STREET_THEMES[..].orbGlow (lower in daylight)
+// Start on the chosen street (STREET_TIME). Here, once everything it touches exists.
+setStreetTime(STREET_TIME);
+
+// A drop on the ground: bobbing icon over a shadow; blinks its last def.blinkMs.
 function drawDrop(d) {
+  const def = DROPS[d.kind];
   const left = d.life - (gameMs - d.born);
-  if (left < DROP_BLINK_MS && Math.floor(left / 120) % 2 === 0) return;
+  if (left < def.blinkMs && Math.floor(left / 120) % 2 === 0) return;
   const sx = wx(d.x), sy = wy(d.y);
   if (sx < -40 || sx > VIEW_W + 40 || sy < -60 || sy > VIEW_H + 40) return;
+  if (d.kind === 'orb') {
+    const bob = Math.round(Math.sin(gameMs / 220 + d.born) * 2);   // 2 px, out of step with its neighbours
+    const oy = sy - 10 + bob;
+    ctx.save();
+    ctx.globalAlpha = ORB_GLOW_ALPHA;
+    ctx.drawImage(orbGlowSprite(), sx - 18, oy - 18, 36, 36);
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(orbArt(), sx - 8, oy - 8, 16, 16);
+    ctx.restore();
+    return;
+  }
   const bob = Math.round(Math.sin(gameMs / 260) * 3);
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.beginPath(); ctx.ellipse(sx, sy, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
@@ -5262,7 +5476,7 @@ function drawVan() {
   const gx = wx(v.cx), gy = wy(r.y + r.h);                 // ground point under the tyres
   if (gx < -W || gx > VIEW_W + W || gy < -40 || gy > VIEW_H + H) return;
   // shadow on the ground under the body
-  ctx.fillStyle = 'rgba(0,0,0,0.38)';
+  ctx.fillStyle = shadowFill(0.38);
   ctx.beginPath(); ctx.ellipse(gx, gy - r.h * 0.35, r.w / 2 + 18, r.h * 0.5 + 6, 0, 0, Math.PI * 2); ctx.fill();
   const bounce = Math.floor(gameMs / VAN.bounceMs) % 2 ? 2 : 0;
   const dx = Math.round(gx - W / 2), dy = Math.round(gy - (H - VAN.tyreFromBottom)) - bounce;
@@ -5460,9 +5674,14 @@ function drawTracerLine(e, t) {
     ey = sy + Math.sin(e.angle) * e.dist;
   }
   ctx.save();
-  ctx.strokeStyle = e.hit ? '#f9c74f' : 'rgba(249,199,79,0.5)';
-  ctx.lineWidth = 2;
   ctx.globalAlpha = 1 - t;
+  if (streetTheme.fxEdge) {               // daylight: a thin dark edge so it shows on light asphalt
+    ctx.strokeStyle = 'rgba(40,28,10,0.55)';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+  }
+  ctx.strokeStyle = e.hit || streetTheme.fxEdge ? '#f9c74f' : 'rgba(249,199,79,0.5)';
+  ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(sx, sy);
   ctx.lineTo(ex, ey);
@@ -5474,9 +5693,11 @@ function drawShotgunCone(e, t) {
   const sx = wx(e.x), sy = wy(e.y);
   const halfCone = ((e.coneDeg || 0) * Math.PI / 180) / 2;
   const range = e.range || e.dist;
+  const day = streetTheme.fxEdge;
+  const col = day ? '255,206,96' : SHOTGUN_CONE_COLOR;            // daylight: warmer and stronger
   const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, range);
-  grad.addColorStop(0, `rgba(${SHOTGUN_CONE_COLOR},${SHOTGUN_CONE_ALPHA})`);
-  grad.addColorStop(1, `rgba(${SHOTGUN_CONE_COLOR},0)`);
+  grad.addColorStop(0, `rgba(${col},${day ? Math.min(0.8, SHOTGUN_CONE_ALPHA * 1.8) : SHOTGUN_CONE_ALPHA})`);
+  grad.addColorStop(1, `rgba(${col},0)`);
   ctx.save();
   ctx.globalAlpha = 1 - t;
   ctx.fillStyle = grad;
@@ -5485,6 +5706,13 @@ function drawShotgunCone(e, t) {
   ctx.arc(sx, sy, range, e.angle - halfCone, e.angle + halfCone);
   ctx.closePath();
   ctx.fill();
+  if (day) {                                                     // thin dark edge along the two sides
+    ctx.strokeStyle = 'rgba(40,28,10,0.45)'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(e.angle - halfCone) * range * 0.75, sy + Math.sin(e.angle - halfCone) * range * 0.75);
+    ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(e.angle + halfCone) * range * 0.75, sy + Math.sin(e.angle + halfCone) * range * 0.75);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -5781,7 +6009,7 @@ function drawAimLine() {
   const ey = wy(m.y) + Math.sin(player.aimAngle) * AIM_LINE_LENGTH;
   const size = 18, u = size / 100;     // same proportions as #aim-handle's 100-unit drawing
   ctx.save();
-  ctx.globalAlpha = 0.4;
+  ctx.globalAlpha = streetTheme.aimAlpha;
   ctx.strokeStyle = '#e94560';
   ctx.lineWidth = 1.6;
   ctx.lineCap = 'round';
@@ -5837,7 +6065,7 @@ function render() {
         if (obj.img && obj.img.complete && obj.img.naturalWidth > 0) {
           if (obj.tint)        drawNightTinted(obj.img, 0, 0, obj.img.naturalWidth, obj.img.naturalHeight, sx, sy, obj.w, obj.h);
           else if (obj.secret) drawSecretHydrant(obj, sx, sy);
-          else                 ctx.drawImage(obj.img, sx, sy, obj.w, obj.h);
+          else                 ctx.drawImage(propImg(obj.img), sx, sy, obj.w, obj.h);
         } else {
           obj.draw(ctx, sx, sy);
         }
@@ -5960,7 +6188,7 @@ function render() {
       const rc = waveRecipe(waveNumber), left = { A: 0, C: 0, B: 0 };
       for (const t of waveRoster) left[t]++;
       ctx.fillStyle = '#7fdcff';
-      ctx.fillText(`WAVE ${waveNumber} ${rc.name || '-'} mix ${rc.mix.map(v => Math.round(v)).join('/')}  roster left ${waveRoster.length} (walk ${left.A} run ${left.C} cop ${left.B})  hp x${waveHpMult(waveNumber).toFixed(2)} spd x${waveSpeedMult(waveNumber).toFixed(2)} gap ${Math.round(waveSpawnGap(waveNumber))}ms  [3]=next wave`, 6, 108);
+      ctx.fillText(`WAVE ${waveNumber} ${rc.name || '-'} mix ${rc.mix.map(v => Math.round(v)).join('/')}  roster left ${waveRoster.length} (walk ${left.A} run ${left.C} cop ${left.B})  hp x${waveHpMult(waveNumber).toFixed(2)} spd x${waveSpeedMult(waveNumber).toFixed(2)} gap ${Math.round(waveSpawnGap(waveNumber))}ms  [3]=next wave  [4]=${streetTimeNow}${streetTimeWanted !== streetTimeNow ? ' (want ' + streetTimeWanted + ')' : ''}`, 6, 108);
     }
 
     for (const z of zombies) {
@@ -6338,6 +6566,10 @@ function showGameOverOverlay() {
   goSpentEl.textContent    = '-' + runBreakdown.spent;
   goBonusRow.style.display = runBreakdown.bonus > 0 ? '' : 'none';
   goBonusEl.textContent    = '+' + runBreakdown.bonus;
+  // Point orbs picked up (already inside SCORE). Shown only while it fits (see below).
+  const goOrbRow = document.getElementById('go-orb-row');
+  document.getElementById('go-orb').textContent = String(runBonusPicked);
+  goOrbRow.style.display = runBonusPicked > 0 ? '' : 'none';
   startGameOverCount(score);
   goWaveEl.textContent  = String(waveNumber);
   goSubmitted = false;
@@ -6473,7 +6705,8 @@ function resetGame() {
   screenShake = { amp: 0, start: 0, ms: 0 };
   score = 0;
   waveScoreEarned = 0; scoreEarnedLastWave = 0;
-  potionsBoughtThisRun = 0; totalSpent = 0; runKills = 0;
+  potionsBoughtThisRun = 0; totalSpent = 0; runKills = 0; runBonusPicked = 0;
+  orbStreak = 0; orbStreakAt = -1e9;
   vendBuy = null; floatTexts.length = 0;
   for (const m of vendMachines) m.errUntil = 0;
   // secret hydrant + hose: new run → hydrant restored, hose gone, tank full
