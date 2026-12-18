@@ -845,7 +845,13 @@ const THROW = {
   separateSpeed: 3,     // px per frame a body that stood up inside someone steps apart at
   shadowShrink:  0.3,   // the ground shadow is this much smaller at the top of the arc
   stepPx:        8,     // flight movement is checked in steps of at most this (no tunnelling through poles)
+  // One blast throwing this many or more: a short screen kick, a bit stronger
+  // than the shotgun's own (HIT_FX.shotShake.shotgun = amp 3 / 90 ms).
+  groupShake:    { minThrown: 2, amp: 5, ms: 110 },
 };
+// Which weapons throw: only those with `throws: true` in WEAPONS (the shotgun).
+// With SHOTGUN_KNOCKBACK × falloff that means: A (beanie) inside ~167 px,
+// C (basketball) inside ~194 px, B (cop, 80) never.
 
 // Per-tier knockback is the approximate total px a zombie travels over
 // KNOCKBACK_STAGGER_DURATION (see applyZombieKnockback) — A/B (weakest/mid)
@@ -865,7 +871,7 @@ const WEAPONS = {
   uzi:     { label: 'UZI',     short: 'UZI', damage: 6,  fireRate: 90,  get range() { return WORLD_W; }, coneDeg: 22, multiHit: false,
     knockback: UZI_KNOCKBACK, knockbackStack: true },
   shotgun: { label: 'SHOTGUN', short: 'SG',  damage: SHOTGUN_DAMAGE_NEAR, fireRate: 750, range: 320, coneDeg: 50, multiHit: true,
-    knockback: SHOTGUN_KNOCKBACK, distFalloffMin: SHOTGUN_FALLOFF_MIN },
+    knockback: SHOTGUN_KNOCKBACK, distFalloffMin: SHOTGUN_FALLOFF_MIN, throws: true },
   draco:   { label: 'DRACO',   short: 'DRC', damage: 13, fireRate: 140, get range() { return WORLD_W; }, coneDeg: 22, multiHit: false,
     knockback: DRACO_KNOCKBACK, knockbackStack: true, spriteFallback: 'uzi' },
   // Continuous weapon — handled by updateHose(), not fireWeapon()/tryFire().
@@ -2885,6 +2891,7 @@ function fireWeapon(w) {
 
   if (hits.length) {
     if (w.multiHit) {
+      let thrownCount = 0;
       for (const h of hits) {
         if (h.hydrant) {
           const hm = w.distFalloffMin != null ? 1 + (w.distFalloffMin - 1) * Math.min(1, h.dist / w.range) : 1;
@@ -2896,14 +2903,27 @@ function fireWeapon(w) {
         const mult = w.distFalloffMin != null
           ? 1 + (w.distFalloffMin - 1) * Math.min(1, h.dist / w.range)
           : 1;
+        const push = w.knockback ? (w.knockback[h.z.tier] || 0) * mult : 0;
+        // THROW (weapons with `throws` only — the shotgun): a big enough push
+        // launches the zombie away from the gun along its own direction, so a
+        // group fans out. Thrown BEFORE the damage so a killing blast sends the
+        // body flying (spawnBody carries the flight on).
+        let thrown = false;
+        if (w.throws && push >= THROW.minPush) {
+          const c = feetCenter(h.z);
+          thrown = throwZombie(h.z, c.x - originX, c.y - originY, push);
+          if (thrown) thrownCount++;
+        }
         damageZombie(h.z, w.damage * mult,
           Math.atan2(h.z.y + PH * 0.45 - originY, h.z.x + PW / 2 - originX));
-        // Per-tier pushback — skip a zombie the hit just killed, since
-        // damageZombie() already removed it.
-        if (w.knockback && h.z.hp > 0) {
-          applyZombieKnockback(h.z, originX, originY, (w.knockback[h.z.tier] || 0) * mult, w.knockbackStack);
+        // Per-tier pushback (the slide) — skip a zombie the hit just killed,
+        // since damageZombie() already removed it, and one that was just thrown.
+        if (w.knockback && !thrown && h.z.hp > 0) {
+          applyZombieKnockback(h.z, originX, originY, push, w.knockbackStack);
         }
       }
+      // One blast throwing a group: a short, slightly stronger kick.
+      if (thrownCount >= THROW.groupShake.minThrown) addScreenShake(THROW.groupShake.amp, THROW.groupShake.ms);
     } else if (hits[0].hydrant) {
       damageSecretHydrant(w.damage);
     } else {
