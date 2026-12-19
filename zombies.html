@@ -751,8 +751,7 @@ const STREET_TIME = 'day';
 const STREET_THEMES = {
   night: {
     bg: 'assets/plt2.png',          // also the image the world is sized from (bgImg)
-    tint: true,                     // NIGHT_TINT on characters, machines, the van, bodies
-    propSuffix: null,               // current prop art
+    tint: true,                     // NIGHT_TINT on everything drawn over the street: characters, props, machines, the van, bodies
     shadow: 1,                      // character shadow alpha ×
     vendGlow: 1, orbGlow: 1,        // ground glow alpha ×
     fxEdge: false,                  // tracers / shotgun cone get a dark edge
@@ -760,9 +759,7 @@ const STREET_THEMES = {
   },
   day: {
     bg: 'assets/plt2_day.png',
-    tint: false,
-    propSuffix: '_day',             // firehydrant_day.png… missing → night art brightened in code
-    propBrighten: 1.45,
+    tint: false,                    // all art is day-lit: drawn exactly as it is, no overlay
     shadow: 1.5,
     vendGlow: 0.45, orbGlow: 0.5,
     fxEdge: true,
@@ -1314,12 +1311,11 @@ const VEND_FLOAT_MS     = 1000;          // "-price" / "+HP" floating text lifet
 // one in range is active (one BUY button, one E). `sells`: 'heal' (potion,
 // price logic above) or a THROWABLES key (price from that entry's `vend`).
 const VEND_MACHINES = [
-  { id: 'vending_1',       sells: 'heal',    ground: { x: 755, y: 497 }, glowRGB: VEND_GLOW_RGB, labelDy: 0 },
-  // Left of the health machine. Label sits one line higher so the two labels never overlap.
-  // Skinnier, army-green machine: size = its art's ratio at the health machine's height.
-  // Art: assets/vendingmachine_grenade.png (clean, 86×165). The hand-drawn sketch is
-  // assets/vendingmachine_grenade_sketch.png — to use it, point VENDING_GRENADE_SHEET at it and set w: 68.
-  { id: 'vending_grenade', sells: 'grenade', ground: { x: 649, y: 497 }, size: { w: 86, h: 165 }, glowRGB: '255,150,50', labelDy: -22 },
+  { id: 'vending_1',       sells: 'heal',    ground: { x: 755, y: 497 }, glowRGB: VEND_GLOW_RGB },
+  // Left of the health machine, same size (104×165). Art: VENDING_GRENADE_SHEET (the hand-drawn
+  // sketch). The clean Higgsfield version is assets/vendingmachine_grenade.png — to use it, point
+  // VENDING_GRENADE_SHEET at it and set size: { w: 86, h: 165 } (its own ratio).
+  { id: 'vending_grenade', sells: 'grenade', ground: { x: 640, y: 497 }, size: { w: 104, h: 165 }, glowRGB: '255,150,50' },
 ];
 
 // ── Sprite sheet layout — same grid as index.html ──
@@ -1503,7 +1499,7 @@ const bgImg = loadImg(STREET_THEMES.night.bg);   // the world is sized from this
 const hydrantImg = loadImg('assets/firehydrant.png');
 const vendingImg = loadImg('assets/vendingmachine_game.png');
 // Grenade machine art (size: its VEND_MACHINES entry). Missing file → the health machine's art.
-const VENDING_GRENADE_SHEET = 'assets/vendingmachine_grenade.png';
+const VENDING_GRENADE_SHEET = 'assets/vendingmachine_grenade_sketch.png';
 const vendingGrenadeImg = loadImg(VENDING_GRENADE_SHEET);
 // Van sprites (any size — always drawn at VAN.drawW × VAN.drawH). Missing → drawn black box.
 const vanImgs = {
@@ -1642,7 +1638,7 @@ function makeVendingMachine(id, groundX, groundY, w = VENDING_W, h = VENDING_H) 
 // The grenade machine shows its own art once VENDING_GRENADE_SHEET loads.
 function makeVendMachineFromDef(def) {
   const m = makeVendingMachine(def.id, def.ground.x, def.ground.y, def.size && def.size.w, def.size && def.size.h);
-  m.sells = def.sells; m.glowRGB = def.glowRGB; m.labelDy = def.labelDy; m.errUntil = 0;
+  m.sells = def.sells; m.glowRGB = def.glowRGB; m.errUntil = 0;
   if (def.sells === 'grenade') {
     Object.defineProperty(m, 'img', { get: () => (_sheetReady(vendingGrenadeImg) ? vendingGrenadeImg : vendingImg) });
   }
@@ -1698,35 +1694,10 @@ function applyStreetTime(name) {
 }
 function currentStreetBg() { return streetBgImgs[streetTimeNow] || bgImg; }
 
-// Prop art for the current street. Day: <name>_day.<ext>, loaded the first time
-// day is used; until it loads (or if it's missing) the night art brightened once
-// in code, so nothing looks pitch black in daylight.
-const _dayProps = new Map();   // night image → { day: Image, bright: canvas | null }
-function propImg(img) {
-  if (!streetTheme.propSuffix || !img) return img;
-  let e = _dayProps.get(img);
-  if (!e) {
-    e = { day: loadImg(img.src.replace(/(\.[a-z0-9]+)(\?.*)?$/i, streetTheme.propSuffix + '$1')), bright: null };
-    _dayProps.set(img, e);
-  }
-  if (_sheetReady(e.day)) return e.day;
-  if (!e.bright && _sheetReady(img)) e.bright = brightenedCopy(img, streetTheme.propBrighten);
-  return e.bright || img;
-}
-function brightenedCopy(img, k) {
-  const c = document.createElement('canvas');
-  c.width = img.naturalWidth; c.height = img.naturalHeight;
-  const t = c.getContext('2d');
-  t.imageSmoothingEnabled = false;
-  const f = `brightness(${k})`;
-  if ('filter' in t) t.filter = f;
-  t.drawImage(img, 0, 0);
-  if (t.filter !== f) {                       // no canvas filters (older Safari): lift it with a light wash
-    t.globalCompositeOperation = 'source-atop';
-    t.fillStyle = `rgba(255,246,232,${Math.min(0.45, (k - 1) * 0.6).toFixed(2)})`;
-    t.fillRect(0, 0, c.width, c.height);
-  }
-  return c;
+// Props (hydrants, traffic lights): the art is day-lit and drawn as it is in daylight;
+// at night it gets the same NIGHT_TINT overlay as the characters.
+function drawProp(img, dx, dy, dw, dh) {
+  drawNightTinted(img, 0, 0, img.naturalWidth, img.naturalHeight, dx, dy, dw, dh);
 }
 // Shadow colour for the current street (stronger on light asphalt).
 function shadowFill(a) { return `rgba(0,0,0,${Math.min(0.7, a * streetTheme.shadow).toFixed(3)})`; }
@@ -2535,12 +2506,12 @@ function drawSecretHydrant(obj, sx, sy) {
     shy = Math.round((Math.random() * 2 - 1) * a);
   }
   if (secretBroken && brokenHydrantImg.complete && brokenHydrantImg.naturalWidth > 0) {
-    ctx.drawImage(propImg(brokenHydrantImg), sx, sy, obj.w, obj.h);
+    drawProp(brokenHydrantImg, sx, sy, obj.w, obj.h);
     return;
   }
   const iw = obj.img.naturalWidth, ih = obj.img.naturalHeight;
   if (now < secretFlashUntil) drawFlashTinted(obj.img, 0, 0, iw, ih, sx + shx, sy + shy, obj.w, obj.h, 'rgba(255,255,255,0.85)');
-  else ctx.drawImage(propImg(obj.img), sx + shx, sy + shy, obj.w, obj.h);
+  else drawProp(obj.img, sx + shx, sy + shy, obj.w, obj.h);
 
   // Tiny hp bar — fades in on a hit, out SECRET_BAR_HOLD_MS (+fade) after the last one.
   if (!secretBroken && secretLastHit) {
@@ -4838,28 +4809,30 @@ function drawOneVendGlow(m) {
   ctx.restore();
 }
 
-// "+40 HP  150 PTS" / "GRENADE  750 PTS" above each machine (always the
-// current price). Dim when you can't buy, red briefly after a refused buy.
+// Two short lines ("+40 HP" / "150 PTS", "GRENADE" / "750 PTS") in a box sitting right on
+// top of each machine (always the current price) — narrower than the machine, so neighbours
+// never overlap. Dim when you can't buy, red briefly after a refused buy.
 function drawVendingLabel() {
   for (const m of vendMachines) drawOneVendLabel(m);
 }
 function drawOneVendLabel(m) {
-  const sx = wx(m.x + m.w / 2), sy = wy(m.y) - 12 + (m.labelDy || 0);
-  if (sx < -120 || sx > VIEW_W + 120 || sy < -20 || sy > VIEW_H + 20) return;
-  const now = performance.now();
-  const err = now < m.errUntil;
+  const LINE = 11, PAD = 4, GAP = 2;                    // line height, box padding, box → machine top
+  const lines = m.sells === 'heal'
+    ? [`+${VEND_HEAL_AMOUNT} HP`, `${vendPrice} PTS`]
+    : [THROWABLES[m.sells].label, `${throwablePrice(m.sells)} PTS`];
+  const bh = lines.length * LINE + PAD * 2;
+  const sx = wx(m.x + m.w / 2), top = wy(m.y) - GAP - bh;
+  if (sx < -120 || sx > VIEW_W + 120 || top < -bh || top > VIEW_H) return;
+  const err = performance.now() < m.errUntil;
   const color = err ? '#ff4d5e' : (vendCanBuy(m) ? '#f9c74f' : '#8f93a8');
-  const txt = m.sells === 'heal'
-    ? `+${VEND_HEAL_AMOUNT} HP  ${vendPrice} PTS`
-    : `${THROWABLES[m.sells].label}  ${throwablePrice(m.sells)} PTS`;
   ctx.save();
-  ctx.font = '9px "Press Start 2P"';
+  ctx.font = '8px "Press Start 2P"';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const tw = ctx.measureText(txt).width;
+  const tw = Math.max(...lines.map(t => ctx.measureText(t).width));
   ctx.fillStyle = err ? 'rgba(60,5,10,0.8)' : 'rgba(5,5,10,0.65)';
-  ctx.fillRect(Math.round(sx - tw / 2 - 5), Math.round(sy - 9), Math.round(tw + 10), 18);
+  ctx.fillRect(Math.round(sx - tw / 2 - PAD - 1), Math.round(top), Math.round(tw + PAD * 2 + 2), bh);
   ctx.fillStyle = color;
-  ctx.fillText(txt, sx, sy + 1);
+  lines.forEach((t, i) => ctx.fillText(t, sx, Math.round(top + PAD + LINE * i + LINE / 2) + 1));
   ctx.restore();
 }
 
@@ -6160,7 +6133,7 @@ function render() {
         if (obj.img && obj.img.complete && obj.img.naturalWidth > 0) {
           if (obj.tint)        drawNightTinted(obj.img, 0, 0, obj.img.naturalWidth, obj.img.naturalHeight, sx, sy, obj.w, obj.h);
           else if (obj.secret) drawSecretHydrant(obj, sx, sy);
-          else                 ctx.drawImage(propImg(obj.img), sx, sy, obj.w, obj.h);
+          else                 drawProp(obj.img, sx, sy, obj.w, obj.h);
         } else {
           obj.draw(ctx, sx, sy);
         }
