@@ -245,8 +245,28 @@
       transition: transform 0.1s ease-out;   /* the spring back on release */
     }
     #fire-btn.pressed #aim-handle { transition: none; filter: drop-shadow(0 0 1px rgba(0,0,0,0.95)) drop-shadow(0 0 6px rgba(233,69,96,0.9)); }
-    /* Grenade mode (touch): the aim stick steps aside so the whole street is the throw pad. */
-    #touch-ui.nade-mode #fire-btn { visibility: hidden; }
+    /* Grenade mode (touch): the aim stick becomes the grenade stick — orange ring, a grenade
+       instead of the crosshair. Drag it to aim (the arc follows), let go to throw. */
+    #aim-nade {
+      position: absolute; top: 50%; left: 50%;
+      width: calc(var(--joy-base) * 0.34); height: calc(var(--joy-base) * 0.34);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      display: none;
+      shape-rendering: crispEdges;
+      filter: drop-shadow(0 0 1px rgba(0,0,0,0.95)) drop-shadow(0 0 5px rgba(240,138,44,0.6));
+      transition: transform 0.1s ease-out;
+    }
+    #fire-btn.pressed #aim-nade { transition: none; }
+    #touch-ui.nade-mode #aim-handle { display: none; }
+    #touch-ui.nade-mode #aim-nade   { display: block; }
+    #touch-ui.nade-mode #fire-btn {
+      background: linear-gradient(rgba(240,138,44,0.12), rgba(240,138,44,0.12)), var(--ctrl-fill);
+      border-color: rgba(240,138,44,0.85);
+      box-shadow: var(--ctrl-edge), 0 0 18px rgba(240,138,44,0.3);
+      opacity: 0.9;                      /* grenade mode: never faint, it's the only way to throw */
+    }
+    #touch-ui.nade-mode #fire-btn.pressed { opacity: 1; }
     #aim-handle * { fill: none; stroke: #e94560; stroke-width: 4; stroke-linecap: round; }
 
     /* Desktop mouse aim: small crosshair cursor over the game. */
@@ -586,6 +606,7 @@
       <circle cx="50" cy="50" r="35.7"/>
       <path d="M50 2V38M50 62V98M2 50H38M62 50H98"/>
     </svg>
+    <svg id="aim-nade" viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="1" width="5" height="2" fill="#9aa0a6"/><rect x="10" y="2" width="3" height="1" fill="#9aa0a6"/><rect x="12" y="3" width="1" height="3" fill="#9aa0a6"/><rect x="4" y="4" width="8" height="10" rx="3" fill="#5d7a3a"/><rect x="5" y="6" width="6" height="1" fill="#3f5527"/><rect x="5" y="9" width="6" height="1" fill="#3f5527"/><rect x="5" y="5" width="2" height="3" fill="#86a85a"/></svg>
   </div>
   <!-- Bottom weapon row: after the joystick zone in the DOM and z-indexed above it, so touches that start
        here never reach the movement joystick or the aim stick. -->
@@ -1313,6 +1334,8 @@ function angleToAimDir(ix, iy) {
 // ─────────────────────────────────────────────────────────
 const AIM_DEADZONE          = 0.25;  // fraction of AIM_JOY_MAX before the stick aims
 const AIM_JOY_MAX           = 55;    // px the aim stick's crosshair handle can travel
+const NADE_JOY_MAX          = 85;    // grenade mode: thumb travel (px) that reaches full throw range —
+                                     // longer than the handle's travel, for finer distance control
 const FIRE_MOVE_SPEED_MULT  = 0.7;   // movement speed while firing
 const AIM_RELEASE_HOLD_MS   = 350;   // after releasing fire, aim stays put this long
 const AIM_EASE_BACK_MS      = 180;   // then rotates back to movement direction over this
@@ -1325,6 +1348,7 @@ const aim = {
   tid: null,            // touch identifier driving the stick, null when idle
   originX: 0, originY: 0, // client coords where the thumb landed — the stick's zero point
   stickPast: false,     // thumb is beyond the dead zone
+  nadeMag: 0,           // grenade mode: thumb distance / NADE_JOY_MAX, 0..1 = throw distance
   stickAngle: 0,        // stick angle (radians), valid while stickPast
   releaseAt: -1e9,      // performance.now() when the stick was released
   // mouse (desktop)
@@ -2963,15 +2987,17 @@ function exitThrowMode() {
 }
 function toggleThrowMode(k) { if (throwMode) exitThrowMode(); else enterThrowMode(k); }
 
-// Landing point the preview shows: the mouse on desktop, the finger on the
-// street on touch (none until a finger is down).
-const nadeTouch = { id: null, vx: 0, vy: 0 };   // touch grenade aim: finger in view coords
+// Landing point the preview shows: the mouse on desktop, the grenade stick on
+// touch (none until it's dragged past its dead zone).
 function updateThrowAim() {
   throwAim.valid = false;
   if (!throwMode) return;
+  const T = THROWABLES[throwMode], o = feetCenter(player);
   let tx, ty;
-  if (nadeTouch.id !== null) {               // touch: the finger on the street is the target
-    tx = nadeTouch.vx + cam.x; ty = nadeTouch.vy + cam.y;
+  if (aim.tid !== null) {                    // touch: the grenade stick — direction = throw direction,
+    if (!aim.stickPast) return;              // thumb distance = throw distance (none in the dead zone)
+    const r = T.range * Math.min(1, aim.nadeMag || 0);
+    tx = o.x + Math.cos(aim.stickAngle) * r; ty = o.y + Math.sin(aim.stickAngle) * r;
   } else if (!touchUiMQ.matches) {
     tx = aim.mouseViewX + cam.x; ty = aim.mouseViewY + cam.y;
   } else return;
@@ -4352,24 +4378,32 @@ window.addEventListener('mouseup', e => {
 //    the crosshair handle follows the thumb. Touches that start on the weapon/buy buttons never reach here —
 //    those are different elements — so they stay tappable. ──
 const fireBtn  = document.getElementById('fire-btn');
-const aimHandle = document.getElementById('aim-handle');   // the crosshair; moves with the thumb, clamped to AIM_JOY_MAX
+const aimHandle = document.getElementById('aim-handle');
+const aimNade   = document.getElementById('aim-nade');      // grenade mode: the grenade icon that replaces the crosshair   // the crosshair; moves with the thumb, clamped to AIM_JOY_MAX
 
 function aimStickEnd() {
   if (aim.tid === null) return;
+  // Grenade mode: letting go throws at the arc's landing point. Back in the dead
+  // zone (or never dragged) = no throw, so sliding back to the middle cancels.
+  if (throwMode) {
+    updateThrowAim();   // a quick flick can let go before the next frame: aim from where the thumb is now
+    if (throwAim.valid && aim.stickPast) throwThrowable(throwMode, throwAim.x, throwAim.y);
+  }
   aim.tid = null;
   aim.stickPast = false;
   aim.releaseAt = performance.now();
   fireHeld = false;
   fireBtn.classList.remove('pressed');
-  aimHandle.style.transform = 'translate(-50%,-50%)'; // springs back via the CSS transition
+  aimHandle.style.transform = aimNade.style.transform = 'translate(-50%,-50%)'; // springs back via the CSS transition
 }
 function aimStickMove(t) {
   let dx = t.clientX - aim.originX, dy = t.clientY - aim.originY;
   const d = Math.hypot(dx, dy);
   aim.stickPast = d / AIM_JOY_MAX > AIM_DEADZONE;
+  aim.nadeMag   = Math.min(1, d / NADE_JOY_MAX);   // grenade mode: thumb distance = throw distance
   if (aim.stickPast) aim.stickAngle = Math.atan2(dy, dx);
   if (d > AIM_JOY_MAX) { dx = dx / d * AIM_JOY_MAX; dy = dy / d * AIM_JOY_MAX; }
-  aimHandle.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  aimHandle.style.transform = aimNade.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
 }
 fireBtn.addEventListener('touchstart', e => {
   e.preventDefault();
@@ -4377,8 +4411,8 @@ fireBtn.addEventListener('touchstart', e => {
   const t = e.changedTouches[0];
   aim.tid = t.identifier;
   aim.originX = t.clientX; aim.originY = t.clientY;
-  aim.stickPast = false;
-  if (!throwMode) pressFire();  // fire immediately, in the current aim direction (hidden in grenade mode)
+  aim.stickPast = false; aim.nadeMag = 0;
+  if (!throwMode) pressFire();  // fire immediately, in the current aim direction (grenade mode: aim the throw instead)
   fireBtn.classList.add('pressed');
 }, { passive: false });
 fireBtn.addEventListener('touchmove', e => {
@@ -4477,8 +4511,8 @@ function updateBuyButton() {
 
 // ── Grenade button (touch): round, BUY-style, above BUY / left of the aim stick.
 //    Tap = grenade mode (the button then shows a gun: tap again for guns).
-//    Dim at 0 grenades. In grenade mode the aim stick hides and the street is the
-//    throw pad: put a finger down, drag to aim (the arc follows), lift to throw. ──
+//    Dim at 0 grenades. In grenade mode the aim stick shows a grenade: drag it to
+//    aim (the arc follows, thumb distance = throw distance), let go to throw. ──
 const nadeBtn   = document.getElementById('nade-btn');
 const nadeCount = document.getElementById('nade-count');
 nadeBtn.addEventListener('touchstart', e => {
@@ -4496,48 +4530,13 @@ function updateNadeButton() {
   _wrSet('nadeN', n, v => { nadeCount.textContent = v; });
   nadeBtn.classList.toggle('mode', throwMode === 'grenade');
   nadeBtn.classList.toggle('cant', !throwMode && n === 0);
-  _wrSet('nadeMode', !!throwMode, v => { touchUi.classList.toggle('nade-mode', v); if (!v) nadeTouch.id = null; });
+  _wrSet('nadeMode', !!throwMode, v => { touchUi.classList.toggle('nade-mode', v); });
 }
 const touchUi = document.getElementById('touch-ui');
 
-// Grenade mode, touch: the street is the throw pad. A finger that lands on it
-// (not on a control — those are separate elements and never reach the canvas;
-// the left share still belongs to the movement stick) aims at the point under it.
-// Dragging moves the target (anywhere on screen, the left side too), lifting
-// throws there. Lifting on the grenade / gun button cancels.
-function nadeTouchPoint(t) {
-  const r = canvas.getBoundingClientRect();
-  if (!r.width || !r.height) return false;
-  nadeTouch.vx = (t.clientX - r.left) / r.width * VIEW_W;
-  nadeTouch.vy = (t.clientY - r.top) / r.height * VIEW_H;
-  return true;
-}
-canvas.addEventListener('touchstart', e => {
-  if (!throwMode) return;
-  e.preventDefault();
-  if (nadeTouch.id !== null) return;          // one aiming finger
-  const t = e.changedTouches[0];
-  if (nadeTouchPoint(t)) nadeTouch.id = t.identifier;
-}, { passive: false });
-canvas.addEventListener('touchmove', e => {
-  if (nadeTouch.id === null) return;
-  e.preventDefault();
-  for (const t of e.changedTouches) if (t.identifier === nadeTouch.id) nadeTouchPoint(t);
-}, { passive: false });
-function nadeTouchEnd(e, cancelled) {
-  if (nadeTouch.id === null) return;
-  for (const t of e.changedTouches) {
-    if (t.identifier !== nadeTouch.id) continue;
-    e.preventDefault();
-    nadeTouch.id = null;
-    const b = nadeBtn.getBoundingClientRect();
-    const onBtn = t.clientX >= b.left && t.clientX <= b.right && t.clientY >= b.top && t.clientY <= b.bottom;
-    if (!cancelled && !onBtn && throwMode && nadeTouchPoint(t))
-      throwThrowable(throwMode, nadeTouch.vx + cam.x, nadeTouch.vy + cam.y);
-  }
-}
-canvas.addEventListener('touchend',    e => nadeTouchEnd(e, false), { passive: false });
-canvas.addEventListener('touchcancel', e => nadeTouchEnd(e, true),  { passive: false });
+// Grenade mode, touch: taps on the street never throw (the grenade stick does),
+// and never reach the gun either.
+canvas.addEventListener('touchstart', e => { if (throwMode) e.preventDefault(); }, { passive: false });
 
 // ─────────────────────────────────────────────────────────
 //  SOUND — master mute (shared 'tana-muted' state with room 1) + music hook
@@ -5282,15 +5281,15 @@ function drawThrowPreviewArc() {
   ctx.restore();
 }
 
-// Touch, grenade mode, no finger on the street yet: a small pulsing hint over the player.
+// Touch, grenade mode, grenade stick not held: a small pulsing hint over the player.
 function drawThrowTouchHint() {
-  if (!throwMode || gameOver || !touchUiMQ.matches || nadeTouch.id !== null || player.thr) return;
+  if (!throwMode || gameOver || !touchUiMQ.matches || aim.tid !== null || player.thr) return;
   const o = feetCenter(player);
   const x = Math.round(wx(o.x)), y = Math.round(wy(player.y) - 18);
   ctx.save();
   ctx.globalAlpha = 0.65 + 0.35 * Math.sin(performance.now() / 220);
   ctx.font = '8px "Press Start 2P"'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const txt = 'TOUCH STREET TO AIM', w = ctx.measureText(txt).width + 12;
+  const txt = 'DRAG GRENADE TO AIM', w = ctx.measureText(txt).width + 12;
   ctx.fillStyle = 'rgba(5,5,10,0.65)'; ctx.fillRect(x - w / 2, y - 8, w, 16);
   ctx.strokeStyle = THROWABLES[throwMode].color; ctx.lineWidth = 1; ctx.strokeRect(x - w / 2 + 0.5, y - 7.5, w - 1, 15);
   ctx.fillStyle = '#f9c74f'; ctx.fillText(txt, x, y + 1);
@@ -6199,7 +6198,7 @@ function render() {
   drawEffects();
   drawEjecta(false); // mags / shells still in the air
   drawThrowPreviewArc();  // grenade mode: dotted arc hand → landing point
-  drawThrowTouchHint();   // grenade mode on touch, no finger down yet: how to throw
+  drawThrowTouchHint();   // grenade mode on touch, stick not held: how to throw
   drawVendingLabel();
   drawVendRing();
   drawReloadRing();
