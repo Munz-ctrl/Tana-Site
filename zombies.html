@@ -1087,6 +1087,14 @@ const VAN = {
   // Sprites: always drawn at drawW × drawH game px (any file size works); body centred left↔right,
   // tyres touch the ground tyreFromBottom px above the bottom edge.
   drawW: 480, drawH: 272, tyreFromBottom: 8,
+  // Driving up / down (front & back art): 1 = the original art's exact ratio. Above 1 draws those
+  // two views taller (tyres stay put) if they ever need more height in the top-down view.
+  endOnStretchY: 1,
+  // Ground shadow under the tyres: half-width / half-height in px. Driving up / down it's a flat
+  // ellipse the width of the body (it used to be a round puck from the footprint, which made
+  // the front & back read squashed).
+  shadowSide:  { rx: 238, ry: 51 },
+  shadowFront: { rx: 112, ry: 24 },
   // Footprint that hits people — the strip around the wheels, centred on the lane; tyres on its bottom edge.
   footSide: { w: 440, h: 90 },       // driving left / right
   footFront: { w: 180, h: 150 },     // driving up / down
@@ -1283,9 +1291,14 @@ const VEND_BUY_TIME           = 500;   // ms player is frozen while buying
 const VEND_RANGE              = 90;    // px from the machine's front
 const NO_HEAL_BONUS_FRACTION  = 0.10;  // +10% final score if never bought
 
-// Machine art / footprint (ground-anchored, same idea as the hydrants).
+// Machine art / footprint (ground-anchored, same idea as the hydrants). The health
+// machine's size; a VEND_MACHINES entry can give its own `size` (the grenade machine
+// is skinnier). Collision is always the bottom 40%, inset ~6% on each side.
 const VENDING_W = 104, VENDING_H = 165;
-const VENDING_COLLISION = { offsetX: 6, offsetY: 99, w: 92, h: 66 }; // bottom ~40%
+function vendingCollision(w, h) {
+  const ox = Math.round(w * 0.06), oy = Math.round(h * 0.6);
+  return { offsetX: ox, offsetY: oy, w: w - 2 * ox, h: h - oy };   // 104×165 → 6, 99, 92×66
+}
 
 // Visuals
 const VEND_GLOW_RGB     = '120,220,255'; // ground glow in front of the machine
@@ -1303,7 +1316,10 @@ const VEND_FLOAT_MS     = 1000;          // "-price" / "+HP" floating text lifet
 const VEND_MACHINES = [
   { id: 'vending_1',       sells: 'heal',    ground: { x: 755, y: 497 }, glowRGB: VEND_GLOW_RGB, labelDy: 0 },
   // Left of the health machine. Label sits one line higher so the two labels never overlap.
-  { id: 'vending_grenade', sells: 'grenade', ground: { x: 640, y: 497 }, glowRGB: '255,150,50', labelDy: -22 },
+  // Skinnier, army-green machine: size = its art's ratio at the health machine's height.
+  // Art: assets/vendingmachine_grenade.png (clean, 86×165). The hand-drawn sketch is
+  // assets/vendingmachine_grenade_sketch.png — to use it, point VENDING_GRENADE_SHEET at it and set w: 68.
+  { id: 'vending_grenade', sells: 'grenade', ground: { x: 649, y: 497 }, size: { w: 86, h: 165 }, glowRGB: '255,150,50', labelDy: -22 },
 ];
 
 // ── Sprite sheet layout — same grid as index.html ──
@@ -1486,7 +1502,7 @@ function loadImg(src) {
 const bgImg = loadImg(STREET_THEMES.night.bg);   // the world is sized from this one (bgImg.onload) — never re-loaded
 const hydrantImg = loadImg('assets/firehydrant.png');
 const vendingImg = loadImg('assets/vendingmachine_game.png');
-// Grenade machine art — its own file once it exists; until then the health machine's art.
+// Grenade machine art (size: its VEND_MACHINES entry). Missing file → the health machine's art.
 const VENDING_GRENADE_SHEET = 'assets/vendingmachine_grenade.png';
 const vendingGrenadeImg = loadImg(VENDING_GRENADE_SHEET);
 // Van sprites (any size — always drawn at VAN.drawW × VAN.drawH). Missing → drawn black box.
@@ -1606,18 +1622,14 @@ function makeHydrant(id, groundX, groundY) {
 // Vending machine — ground-anchored like the hydrants (groundX/groundY is
 // the bottom-center of its footprint), solid on its bottom ~40%, depth-
 // sorted by baseY, and drawn through drawNightTinted (obj.tint).
-function makeVendingMachine(id, groundX, groundY) {
-  const x = groundX - VENDING_W / 2;
-  const y = groundY - VENDING_H;
+function makeVendingMachine(id, groundX, groundY, w = VENDING_W, h = VENDING_H) {
+  const x = groundX - w / 2;
+  const y = groundY - h;
+  const c = vendingCollision(w, h);
   return {
-    id, x, y, w: VENDING_W, h: VENDING_H,
+    id, x, y, w, h,
     baseY: groundY,
-    collision: {
-      x: x + VENDING_COLLISION.offsetX,
-      y: y + VENDING_COLLISION.offsetY,
-      w: VENDING_COLLISION.w,
-      h: VENDING_COLLISION.h,
-    },
+    collision: { x: x + c.offsetX, y: y + c.offsetY, w: c.w, h: c.h },
     interactable: false,
     vending: true, groundX, groundY,
     tint: true,
@@ -1629,7 +1641,7 @@ function makeVendingMachine(id, groundX, groundY) {
 // One VEND_MACHINES entry → its scene object (what it sells, glow, label offset).
 // The grenade machine shows its own art once VENDING_GRENADE_SHEET loads.
 function makeVendMachineFromDef(def) {
-  const m = makeVendingMachine(def.id, def.ground.x, def.ground.y);
+  const m = makeVendingMachine(def.id, def.ground.x, def.ground.y, def.size && def.size.w, def.size && def.size.h);
   m.sells = def.sells; m.glowRGB = def.glowRGB; m.labelDy = def.labelDy; m.errUntil = 0;
   if (def.sells === 'grenade') {
     Object.defineProperty(m, 'img', { get: () => (_sheetReady(vendingGrenadeImg) ? vendingGrenadeImg : vendingImg) });
@@ -5554,14 +5566,15 @@ function vanBaseY() { const r = vanFootRect(van.cx, van.cy, van.dir); return r.y
 // tyres on the footprint's bottom edge, night-tinted like everyone else.
 function drawVan() {
   const v = van, r = vanFootRect(v.cx, v.cy, v.dir), horiz = vanHoriz(v.dir);
-  const W = VAN.drawW, H = VAN.drawH;
+  const W = VAN.drawW, sy = horiz ? 1 : VAN.endOnStretchY, H = Math.round(VAN.drawH * sy);
   const gx = wx(v.cx), gy = wy(r.y + r.h);                 // ground point under the tyres
   if (gx < -W || gx > VIEW_W + W || gy < -40 || gy > VIEW_H + H) return;
-  // shadow on the ground under the body
+  // shadow on the ground under the body (side: long and flat; front / back: body-wide and flat)
+  const sh = horiz ? VAN.shadowSide : VAN.shadowFront;
   ctx.fillStyle = shadowFill(0.38);
-  ctx.beginPath(); ctx.ellipse(gx, gy - r.h * 0.35, r.w / 2 + 18, r.h * 0.5 + 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(gx, gy - sh.ry * 0.6, sh.rx, sh.ry, 0, 0, Math.PI * 2); ctx.fill();
   const bounce = Math.floor(gameMs / VAN.bounceMs) % 2 ? 2 : 0;
-  const dx = Math.round(gx - W / 2), dy = Math.round(gy - (H - VAN.tyreFromBottom)) - bounce;
+  const dx = Math.round(gx - W / 2), dy = Math.round(gy - (H - VAN.tyreFromBottom * sy)) - bounce;
   const img = horiz ? vanImgs.side : (v.dir === 'down' ? vanImgs.front : vanImgs.back);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
