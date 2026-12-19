@@ -1502,6 +1502,7 @@ let   _worldChannel = null;
 //             through its own day and hides itself after. '' for TBA rows.
 //      city — e.g. 'ATLANTA, GA' (Chris's picker shows the part before the comma: ATLANTA)
 //      url  — ticket link. '' = a TBA row: always shown, with SOON instead of a TICKETS button.
+//      tv   — (optional) the name the TV's mission card shows, e.g. 'ATL'. Default: city before the comma.
 //    Nothing left to show = "MORE DATES SOON".
 //  ► ADD A SHOW: 1) add a redirect for its short link in vercel.json (e.g. /ldn → ticket page),
 //    2) add a row here with date, iso, city and url: '/ldn'. That's it: the calendar lists it,
@@ -1515,7 +1516,7 @@ let   _worldChannel = null;
 // ─────────────────────────────────────────────────────────
 const TICKET_URL = '/ATL';
 const TOUR_DATES = [
-  { date: 'DEC 18', iso: '2026-12-18', city: 'ATLANTA, GA', url: '/ATL' },
+  { date: 'DEC 18', iso: '2026-12-18', city: 'ATLANTA, GA', url: '/ATL', tv: 'ATL' },
   { date: 'FEB 28', iso: '2027-02-28', city: 'LONDON, UK',  url: '/ldn' },
   { date: 'TBA',    iso: '',           city: 'TBA',         url: '' },   // placeholder
 ];
@@ -1752,9 +1753,10 @@ tvVideo.setAttribute('preload', 'auto');
 tvVideo.muted = true;
 tvVideo.loop = true;
 tvVideo.playsInline = true;
-// v2 = the GTA VI album cover segment + the old loop (already loops cleanly). If it fails to load,
-// fall back to the original loop, which stays in the repo for exactly this.
-const TV_LOOP_SRC          = 'assets/tvloop_web_v2.mp4';
+// v3 = THANK YOU ATL clip (0–4.58 s) → 4.5 s dark gap where the mission card is drawn in code
+// (TV MISSION CARD below) → the GTA VI album cover segment. If it fails to load, fall back to the
+// original loop, which stays in the repo for exactly this.
+const TV_LOOP_SRC          = 'assets/tvloop_web_v3.mp4';
 const TV_LOOP_FALLBACK_SRC = 'assets/tvloop_web.mp4';
 tvVideo.addEventListener('error', () => {
   if (tvVideo.getAttribute('src') === TV_LOOP_FALLBACK_SRC) return;
@@ -1772,6 +1774,113 @@ playTvLoop();
   window.addEventListener(evt, () => { if (tvVideo.paused && !tvOpen) playTvLoop(); }, { capture: true, passive: true });
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && tvVideo.paused && !tvOpen) playTvLoop(); });
+
+// ── TV MISSION CARD — drawn over the dark gap in tvloop_web_v3.mp4, like a video-game mission
+//    tracker: the last show that's happened gets checked off, then the cursor slides down to the
+//    next show (name + date, empty box). Both come from TOUR_DATES (today in New York decides),
+//    so it updates itself after each show. Timings are ms into the gap.
+const TV_MISSION = {
+  fromSec: 110 / 24,     // the gap in the video file: ATL clip ends at frame 110 …
+  toSec:   218 / 24,     // … GTA segment starts at frame 218 (4.5 s later)
+  rowInMs: 250,  checkMs: 800,  nextInMs: 1600,  slideMs: 1800,  outMs: 4100,
+  green: '#4ecca3', gold: '#f9c74f', dim: '#5a6378', text: '#e8ecf6', bg: '#05070c',
+};
+// ms into the mission gap, or null while the video is showing.
+function tvMissionMs() {
+  const t = tvVideo.currentTime;
+  return (t >= TV_MISSION.fromSec && t < TV_MISSION.toSec) ? (t - TV_MISSION.fromSec) * 1000 : null;
+}
+let _tvMissionRows = null, _tvMissionRowsAt = -1e9;
+function tvMissionRows() {                       // re-read at most once a minute
+  const now = performance.now();
+  if (!_tvMissionRows || now - _tvMissionRowsAt > 60000) { _tvMissionRows = computeTvMissionRows(); _tvMissionRowsAt = now; }
+  return _tvMissionRows;
+}
+function computeTvMissionRows() {
+  const today = showToday();
+  const dated = TOUR_DATES.filter(s => s.iso);
+  const name = s => (s.tv || s.city.split(',')[0]).toUpperCase();
+  const done = dated.filter(s => s.iso < today).pop();
+  const next = dated.find(s => s.iso >= today);
+  return { done: done && { name: name(done), date: done.date }, next: next && { name: name(next), date: next.date } };
+}
+function drawTvMission(ctx, x, y, w, h, ms) {
+  const M = TV_MISSION, ease = k => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3);
+  const { done, next } = tvMissionRows();
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.fillStyle = M.bg; ctx.fillRect(x, y, w, h);
+  ctx.globalAlpha = Math.min(1, ms / 200) * (ms > M.outMs ? Math.max(0, 1 - (ms - M.outMs) / 350) : 1);
+  ctx.textBaseline = 'middle';
+
+  // header
+  ctx.font = '7px "Press Start 2P"'; ctx.textAlign = 'left';
+  ctx.fillStyle = M.dim; ctx.fillText('MISSIONS', x + 16, y + 18);
+  ctx.fillRect(x + 16, y + 27, w - 32, 1);
+
+  const BOX = 14, bx = x + 30, rowY = [y + 58, y + 100];
+  const rows = [];
+  if (done) rows.push({ r: done, done: true });
+  if (next) rows.push({ r: next, done: false });
+  rows.forEach((row, i) => {
+    const appear = row.done ? ease((ms - M.rowInMs) / 350) : ease((ms - M.nextInMs) / 400);
+    if (appear <= 0) return;
+    const cy = rowY[rows.length === 1 ? 0 : i] + (row.done ? 0 : (1 - appear) * 18);   // next show slides up into place
+    const ox = row.done ? (1 - appear) * -30 : 0;
+    ctx.save();
+    ctx.globalAlpha *= appear;
+    const checked = row.done && ms >= M.checkMs;
+    // box
+    ctx.lineWidth = 2;
+    if (checked) {
+      ctx.fillStyle = M.green; ctx.fillRect(bx + ox, cy - BOX / 2, BOX, BOX);
+      const k = ease((ms - M.checkMs) / 250);                 // the tick draws itself
+      ctx.strokeStyle = M.bg; ctx.lineWidth = 2.5; ctx.beginPath();
+      ctx.moveTo(bx + ox + 3, cy);
+      const p1 = Math.min(1, k * 2), p2 = Math.max(0, k * 2 - 1);
+      ctx.lineTo(bx + ox + 3 + 3 * p1, cy + 3.5 * p1);
+      if (p2 > 0) ctx.lineTo(bx + ox + 6 + 5 * p2, cy + 3.5 - 8 * p2);
+      ctx.stroke();
+      const flash = 1 - (ms - M.checkMs) / 300;                // flash on completion
+      if (flash > 0) { ctx.fillStyle = `rgba(78,204,163,${(flash * 0.35).toFixed(3)})`; ctx.fillRect(x, cy - 15, w, 30); }
+    } else {
+      const blink = !row.done && Math.floor(ms / 400) % 2 === 0;
+      ctx.strokeStyle = row.done ? M.dim : (blink ? M.gold : M.dim);
+      ctx.strokeRect(bx + ox + 1, cy - BOX / 2 + 1, BOX - 2, BOX - 2);
+    }
+    // name (+ date on the next show)
+    ctx.font = '11px "Press Start 2P"'; ctx.textAlign = 'left';
+    ctx.fillStyle = checked ? M.green : (row.done ? M.text : M.gold);
+    ctx.fillText(row.r.name, bx + ox + BOX + 10, cy + 1);
+    if (!row.done) {
+      ctx.font = '8px "Press Start 2P"'; ctx.textAlign = 'right'; ctx.fillStyle = M.text;
+      ctx.fillText(row.r.date, x + w - 16, cy + 1);
+    } else if (checked) {
+      ctx.font = '6px "Press Start 2P"'; ctx.textAlign = 'right'; ctx.fillStyle = M.green;
+      ctx.fillText('COMPLETE', x + w - 16, cy + 1);
+    }
+    ctx.restore();
+  });
+
+  // cursor: on the checked row, then slides down to the next show
+  if (rows.length && ms >= M.rowInMs + 200) {
+    const two = rows.length === 2;
+    const k = two ? ease((ms - M.slideMs) / 450) : 0;
+    const cy = two ? rowY[0] + (rowY[1] - rowY[0]) * k : rowY[0];
+    if (Math.floor(ms / 250) % 4 !== 3 || (two && k < 1)) {
+      ctx.fillStyle = (two && k >= 1) || !done ? M.gold : M.green;
+      ctx.beginPath(); ctx.moveTo(x + 14, cy - 5); ctx.lineTo(x + 20, cy); ctx.lineTo(x + 14, cy + 5); ctx.closePath(); ctx.fill();
+    }
+  }
+  if (next && ms >= M.nextInMs + 500) {
+    ctx.font = '6px "Press Start 2P"'; ctx.textAlign = 'left'; ctx.fillStyle = M.dim;
+    ctx.fillText('NEXT STOP', bx + BOX + 10, rowY[rows.length === 1 ? 0 : 1] + 16);
+  }
+  // scanlines
+  ctx.globalAlpha = 0.12; ctx.fillStyle = '#000';
+  for (let yy = y; yy < y + h; yy += 3) ctx.fillRect(x, yy, w, 1);
+  ctx.restore();
+}
 
 // Bedroom
 const bedUnpackedImg    = loadImg('assets/bed_unpacked.png');
@@ -1949,7 +2058,9 @@ const sceneObjects = [
     img: null,
     draw(ctx, sx, sy) {
       if (tvVideo.readyState >= 2) {
-        ctx.drawImage(tvVideo, sx, sy, this.w, this.h);
+        const mm = tvMissionMs();
+        if (mm !== null) drawTvMission(ctx, sx, sy, this.w, this.h, mm);
+        else ctx.drawImage(tvVideo, sx, sy, this.w, this.h);
       } else {
         ctx.fillStyle = '#040d0a';
         ctx.fillRect(sx, sy, this.w, this.h);
@@ -5563,7 +5674,10 @@ function updateTvLight(now) {
   L.lastFrame = now;
 
   const videoOk = tvVideo.readyState >= 2 && !tvVideo.paused && tvVideo.videoWidth > 0;
-  if (!videoOk) {
+  if (videoOk && tvMissionMs() !== null) {
+    // Mission card on screen (the video itself is a dark gap there): a dim green glow.
+    L.tr = 50; L.tg = 120; L.tb = 95; L.tluma = 0.3;
+  } else if (!videoOk) {
     // The video isn't playing at all: gentle teal (never black, never a jump).
     L.tr = TV_FALLBACK_RGB[0]; L.tg = TV_FALLBACK_RGB[1]; L.tb = TV_FALLBACK_RGB[2]; L.tluma = 0.35;
   } else if (now - L.lastSample >= 1000 / TV_SAMPLE_HZ) {
